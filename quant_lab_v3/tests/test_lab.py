@@ -21,6 +21,7 @@ from quant_lab.decision_gate import (
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.freqtrade_bridge import FreqtradeConfig, FreqtradeReadOnlyBridge
 from quant_lab.gates import permute_ohlc_bars, run_four_gates
+from quant_lab.journal import asset_key
 from quant_lab.paper_trader import PaperTrader, RiskLimits
 from quant_lab.strategies import STRATEGIES
 
@@ -154,6 +155,13 @@ class TestQuantLabV3(unittest.TestCase):
         self.assertFalse(rep.gate3_passed)
         self.assertFalse(rep.overall_passed)
         self.assertEqual(rep.gate3_min_trades, 30)
+
+    def test_bonferroni_groups_same_asset_across_quotes(self) -> None:
+        self.assertEqual(asset_key("BTCUSDT"), "BTC")
+        self.assertEqual(asset_key("BTCUSDT-SPOT"), "BTC")
+        self.assertEqual(asset_key("BTCBRL-SPOT"), "BTC")
+        self.assertEqual(asset_key("SOLBRL-SPOT"), "SOL")
+        self.assertNotEqual(asset_key("DEMO(BTCUSDT)"), "BTC")
 
 
 if __name__ == "__main__":

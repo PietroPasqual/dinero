@@ -11,6 +11,25 @@ from .gates import FourGateReport
 DEFAULT_JOURNAL = Path("experiments/journal.jsonl")
 
 
+_QUOTE_ASSETS = ("USDT", "USDC", "FDUSD", "BRL")
+
+
+def asset_key(symbol: str) -> str:
+    """Ativo-base para o Bonferroni: BTCUSDT, BTCUSDT-SPOT e BTCBRL-SPOT são o mesmo BTC.
+
+    Testar a mesma ideia em várias cotações do mesmo ativo são chances extras de passar
+    por sorte, então todas contam no mesmo orçamento. Séries DEMO ficam separadas.
+    """
+    sym = symbol.upper()
+    if sym.startswith("DEMO"):
+        return sym
+    sym = sym.removesuffix("-SPOT")
+    for quote in _QUOTE_ASSETS:
+        if sym.endswith(quote) and len(sym) > len(quote):
+            return sym[: -len(quote)]
+    return sym
+
+
 def log_experiment(
     symbol: str,
     interval: str,
@@ -20,12 +39,14 @@ def log_experiment(
     """Registra um experimento e calcula o limiar ajustado de Bonferroni no mesmo ativo."""
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     prior = load_experiments(journal_path)
-    same_asset_count = sum(1 for row in prior if row.get("symbol") == symbol) + 1
+    key = asset_key(symbol)
+    same_asset_count = sum(1 for row in prior if asset_key(row.get("symbol", "")) == key) + 1
     bonferroni_alpha = round(0.05 / same_asset_count, 5)
 
     entry = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "symbol": symbol,
+        "asset_key": key,
         "interval": interval,
         "tests_on_this_symbol": same_asset_count,
         "bonferroni_wf_alpha": bonferroni_alpha,
