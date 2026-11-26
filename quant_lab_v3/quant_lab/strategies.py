@@ -1,4 +1,4 @@
-"""Catálogo de estratégias OHLC determinísticas (zero look-ahead)."""
+"""Catálogo de estratégias OHLC determinísticas (zero look-ahead) — incluindo Long-Only para Spot BRL."""
 
 from __future__ import annotations
 
@@ -46,6 +46,20 @@ def _atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int) -> n
     for i in range(1, n):
         tr[i] = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
     return _ema(tr, period)
+
+
+def _efficiency_ratio(close: np.ndarray, period: int) -> np.ndarray:
+    """Kaufman Efficiency Ratio (0 = lateralização pura, 1 = tendência reta)."""
+    n = len(close)
+    er = np.zeros(n, dtype=float)
+    if period < 2 or period >= n:
+        return er
+    abs_diff = np.abs(np.diff(close))
+    for i in range(period, n):
+        direction = abs(close[i] - close[i - period])
+        volatility = float(np.sum(abs_diff[i - period : i]))
+        er[i] = direction / volatility if volatility > 1e-12 else 0.0
+    return er
 
 
 def ema_crossover_positions(ohlc: dict[str, np.ndarray], fast: int = 20, slow: int = 50) -> np.ndarray:
@@ -129,6 +143,156 @@ def volatility_breakout_positions(
     return pos
 
 
+def donchian_trend_filter_positions(
+    ohlc: dict[str, np.ndarray],
+    lookback: int = 20,
+    trend_ema: int = 120,
+) -> np.ndarray:
+    """Donchian com filtro macro de tendência + saída neutra (0) em canal rápido."""
+    high = ohlc["high"]
+    low = ohlc["low"]
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    exit_lb = max(lookback // 2, 4)
+    warmup = max(lookback, trend_ema)
+    if warmup >= n:
+        return pos
+
+    macro = _ema(close, trend_ema)
+    current = 0.0
+    for i in range(warmup, n):
+        if current == 0.0:
+            if close[i] > macro[i] and close[i] > np.max(high[i - lookback : i]):
+                current = 1.0
+            elif close[i] < macro[i] and close[i] < np.min(low[i - lookback : i]):
+                current = -1.0
+        elif current == 1.0 and close[i] < np.min(low[i - exit_lb : i]):
+            current = 0.0
+        elif current == -1.0 and close[i] > np.max(high[i - exit_lb : i]):
+            current = 0.0
+        pos[i] = current
+    return pos
+
+
+def donchian_long_only_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    lookback: int = 20,
+    trend_ema: int = 120,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra rompimento acima da EMA macro e fica em caixa BRL na queda."""
+    high = ohlc["high"]
+    low = ohlc["low"]
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    exit_lb = max(lookback // 2, 4)
+    warmup = max(lookback, trend_ema)
+    if warmup >= n:
+        return pos
+
+    macro = _ema(close, trend_ema)
+    current = 0.0
+    for i in range(warmup, n):
+        if current == 0.0:
+            if close[i] > macro[i] and close[i] > np.max(high[i - lookback : i]):
+                current = 1.0
+        elif close[i] < np.min(low[i - exit_lb : i]):
+            current = 0.0
+        pos[i] = current
+    return pos
+
+
+def ema_regime_long_only_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    fast: int = 16,
+    slow: int = 50,
+    er_period: int = 20,
+    er_thresh: float = 0.25,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra somente em tendência de alta limpa (EMA rápida > lenta + ER)."""
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    warmup = max(slow, er_period)
+    if fast >= slow or warmup >= n:
+        return pos
+
+    ema_fast = _ema(close, fast)
+    ema_slow = _ema(close, slow)
+    er = _efficiency_ratio(close, er_period)
+
+    current = 0.0
+    for i in range(warmup, n):
+        if current == 0.0:
+            if ema_fast[i] > ema_slow[i] and er[i] >= er_thresh:
+                current = 1.0
+        else:
+            if ema_fast[i] < ema_slow[i] or er[i] < er_thresh * 0.5:
+                current = 0.0
+        pos[i] = current
+    return pos
+
+
+def rsi_pullback_uptrend_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    rsi_period: int = 14,
+    entry_rsi: float = 35.0,
+    exit_rsi: float = 60.0,
+    trend_ema: int = 120,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra pullback de RSI somente quando preço está acima da EMA macro."""
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    warmup = max(rsi_period, trend_ema)
+    if warmup >= n:
+        return pos
+
+    rsi = _rsi(close, rsi_period)
+    macro = _ema(close, trend_ema)
+
+    current = 0.0
+    for i in range(warmup, n):
+        if current == 0.0:
+            if close[i] > macro[i] and rsi[i] <= entry_rsi:
+                current = 1.0
+        else:
+            if rsi[i] >= exit_rsi or close[i] < macro[i] * 0.97:
+                current = 0.0
+        pos[i] = current
+    return pos
+
+
+def ema_er_regime_positions(
+    ohlc: dict[str, np.ndarray],
+    fast: int = 16,
+    slow: int = 50,
+    er_period: int = 20,
+    er_thresh: float = 0.30,
+) -> np.ndarray:
+    """EMA crossover filtrado por Efficiency Ratio: só opera em tendência limpa, zera (0) em lateralização."""
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    warmup = max(slow, er_period)
+    if fast >= slow or warmup >= n:
+        return pos
+
+    ema_fast = _ema(close, fast)
+    ema_slow = _ema(close, slow)
+    er = _efficiency_ratio(close, er_period)
+
+    current = 0.0
+    for i in range(warmup, n):
+        if er[i] < er_thresh * 0.65:
+            current = 0.0
+        elif er[i] >= er_thresh:
+            current = 1.0 if ema_fast[i] > ema_slow[i] else -1.0
+        pos[i] = current
+    return pos
+
+
 @dataclass(frozen=True)
 class StrategySpec:
     name: str
@@ -137,9 +301,50 @@ class StrategySpec:
     signal_fn: Callable[..., np.ndarray]
     default_params: dict
     param_grid: list[dict]
+    spot_compatible: bool = False
 
 
 STRATEGIES: dict[str, StrategySpec] = {
+    "donchian_long_only_spot": StrategySpec(
+        name="donchian_long_only_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): rompimento Donchian acima da EMA macro, caixa em BRL na queda.",
+        signal_fn=donchian_long_only_spot_positions,
+        default_params={"lookback": 20, "trend_ema": 120},
+        param_grid=[
+            {"lookback": lb, "trend_ema": te}
+            for lb in (15, 20, 30, 45)
+            for te in (80, 120, 180)
+        ],
+        spot_compatible=True,
+    ),
+    "ema_regime_long_only_spot": StrategySpec(
+        name="ema_regime_long_only_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): EMA alta filtrada por Efficiency Ratio (caixa em BRL no lateral).",
+        signal_fn=ema_regime_long_only_spot_positions,
+        default_params={"fast": 16, "slow": 50, "er_period": 20, "er_thresh": 0.25},
+        param_grid=[
+            {"fast": f, "slow": s, "er_period": 20, "er_thresh": thr}
+            for f, s in ((12, 40), (16, 50), (20, 65))
+            for thr in (0.18, 0.25, 0.32)
+        ],
+        spot_compatible=True,
+    ),
+    "rsi_pullback_uptrend_spot": StrategySpec(
+        name="rsi_pullback_uptrend_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): compra pullback de RSI apenas acima da EMA macro.",
+        signal_fn=rsi_pullback_uptrend_spot_positions,
+        default_params={"rsi_period": 14, "entry_rsi": 35.0, "exit_rsi": 60.0, "trend_ema": 120},
+        param_grid=[
+            {"rsi_period": 14, "entry_rsi": er, "exit_rsi": xr, "trend_ema": te}
+            for er in (30.0, 35.0, 40.0)
+            for xr in (55.0, 65.0)
+            for te in (100, 160)
+        ],
+        spot_compatible=True,
+    ),
     "ema_crossover": StrategySpec(
         name="ema_crossover",
         family="trend",
@@ -183,6 +388,30 @@ STRATEGIES: dict[str, StrategySpec] = {
             {"ema_period": ep, "atr_mult": mult}
             for ep in (14, 20, 30, 50)
             for mult in (1.0, 1.5, 2.0, 2.5)
+        ],
+    ),
+    "donchian_trend_filter": StrategySpec(
+        name="donchian_trend_filter",
+        family="breakout_regime",
+        description="Donchian High/Low com filtro EMA macro e saída neutra (0) em canal rápido.",
+        signal_fn=donchian_trend_filter_positions,
+        default_params={"lookback": 20, "trend_ema": 120},
+        param_grid=[
+            {"lookback": lb, "trend_ema": te}
+            for lb in (15, 20, 30, 45)
+            for te in (80, 120, 180)
+        ],
+    ),
+    "ema_er_regime": StrategySpec(
+        name="ema_er_regime",
+        family="trend_regime",
+        description="EMA crossover filtrado por Efficiency Ratio (zera em mercado lateral).",
+        signal_fn=ema_er_regime_positions,
+        default_params={"fast": 16, "slow": 50, "er_period": 20, "er_thresh": 0.30},
+        param_grid=[
+            {"fast": f, "slow": s, "er_period": 20, "er_thresh": thr}
+            for f, s in ((12, 40), (16, 50), (20, 65))
+            for thr in (0.20, 0.30, 0.40)
         ],
     ),
 }

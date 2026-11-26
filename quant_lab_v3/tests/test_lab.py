@@ -1,13 +1,15 @@
-"""Testes automatizados v3: zero look-ahead, invariantes OHLC, custos, kill switch, bridge e decision gates."""
+"""Testes automatizados v3: zero look-ahead, invariantes OHLC, Spot BRL, ledger BRL, kill switch, bridge e decision gates."""
 
 from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
+from quant_lab.brl_ledger import BrlLedger
 from quant_lab.data_loader import generate_demo_data
 from quant_lab.decision_gate import (
     AutonomyLevel,
@@ -63,6 +65,42 @@ class TestQuantLabV3(unittest.TestCase):
         )
         self.assertLess(m_cost.final_capital, m_zero.final_capital)
 
+    def test_spot_brl_market_config_and_buy_and_hold(self) -> None:
+        brl_cfg = BacktestConfig.for_market(market="spot_brl", leverage=5.0, interval="4h", initial_capital=500.0)
+        self.assertEqual(brl_cfg.currency, "BRL")
+        self.assertEqual(brl_cfg.funding_rate_8h, 0.0)
+        self.assertEqual(brl_cfg.leverage, 1.0)
+        self.assertEqual(brl_cfg.fee_rate, 0.001)
+        self.assertEqual(brl_cfg.slippage_rate, 0.0005)
+        self.assertEqual(brl_cfg.initial_capital, 500.0)
+
+        close = np.array([100.0, 120.0, 90.0, 150.0])
+        pos = np.zeros_like(close)
+        m = run_backtest_from_positions(close, pos, brl_cfg)
+        self.assertEqual(m.buy_and_hold_return_pct, 50.0)
+        self.assertEqual(m.buy_and_hold_max_dd_pct, -25.0)
+
+    def test_all_spot_compatible_strategies_are_strictly_long_only(self) -> None:
+        df = generate_demo_data(n_bars=500, seed=19)
+        ohlc = df_to_ohlc(df)
+        spot_specs = [s for s in STRATEGIES.values() if s.spot_compatible]
+        self.assertGreaterEqual(len(spot_specs), 3)
+        for spec in spot_specs:
+            pos = spec.signal_fn(ohlc, **spec.default_params)
+            self.assertTrue(np.all(pos >= 0.0), f"{spec.name} operou vendido sendo spot_compatible!")
+            self.assertTrue(np.any(pos == 0.0), f"{spec.name} deve ficar neutra (em caixa BRL) parte do tempo.")
+
+    def test_brl_ledger_avg_cost_and_monthly_alert(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = BrlLedger(log_path=Path(tmp) / "brl.jsonl", monthly_sales_alert_brl=1000.0)
+            dt = datetime(2026, 11, 20, tzinfo=timezone.utc)
+            ledger.record_buy("BTCBRL", qty=0.002, price_brl=500000.0, fee_brl=1.0, when=dt)
+            sell = ledger.record_sell("BTCBRL", qty=0.002, price_brl=550000.0, fee_brl=1.1, when=dt)
+            self.assertAlmostEqual(sell["realized_pnl_brl"], 97.9, places=1)
+            summary = ledger.monthly_sales_summary("2026-11")
+            self.assertEqual(summary["gross_sales_brl"], 1100.0)
+            self.assertTrue(summary["near_or_above_alert"])
+
     def test_paper_trader_kill_switch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             trader = PaperTrader(
@@ -70,10 +108,10 @@ class TestQuantLabV3(unittest.TestCase):
                 state_path=Path(tmp) / "state.json",
                 log_path=Path(tmp) / "log.jsonl",
             )
-            trader.on_signal("BTCUSDT", 1.0, 100.0)
-            res = trader.on_signal("BTCUSDT", 0.0, 90.0)
+            trader.on_signal("BTCBRL", 1.0, 500000.0)
+            res = trader.on_signal("BTCBRL", 0.0, 450000.0)
             self.assertEqual(res["status"], "CLOSED_AND_HALTED")
-            blocked = trader.on_signal("ETHUSDT", 1.0, 50.0)
+            blocked = trader.on_signal("ETHBRL", 1.0, 15000.0)
             self.assertEqual(blocked["status"], "BLOCKED")
 
     def test_freqtrade_bridge_blocks_remote_and_writes(self) -> None:
@@ -85,41 +123,34 @@ class TestQuantLabV3(unittest.TestCase):
             bridge._get("/api/v1/forceenter")
 
     def test_decision_gates_and_autonomy_levels(self) -> None:
-        # Level 4 (dinheiro / irreversível) é sempre bloqueado
-        g4 = guard_action("withdraw_usdt", AutonomyLevel.IRREVERSIBLE)
+        g4 = guard_action("withdraw_brl", AutonomyLevel.IRREVERSIBLE)
         self.assertEqual(g4.decision, "deny")
 
-        # Level 3 (trade) exige revisão humana
-        g3 = guard_action("open_btc_long", AutonomyLevel.TRADE, dry_run=True)
+        g3 = guard_action("buy_btc_brl", AutonomyLevel.TRADE, dry_run=True)
         self.assertEqual(g3.decision, "human_review")
 
-        # Sem fill real -> nunca marca como fechado
         rev_empty = review_trade(100.0, 97.0, 106.0, [])
         self.assertEqual(rev_empty.decision, "verify_more")
 
         rev_ok = review_trade(100.0, 97.0, 106.0, [{"entry_price": 100.2, "exit_price": 105.8}])
         self.assertEqual(rev_ok.decision, "closed_as_planned")
 
-        # Sinal com conflito -> verify_more; fora da whitelist -> reject
         sig_conflict = check_signal(
-            "SOL/USDT:USDT", "long", ["BTC/USDT:USDT", "SOL/USDT:USDT"], True, ["a", "b"], ["BTC abaixo da abertura"]
+            "SOL/BRL", "long", ["BTC/BRL", "SOL/BRL"], True, ["a", "b"], ["BTC abaixo da abertura"]
         )
         self.assertEqual(sig_conflict.decision, "verify_more")
 
-        sig_out = check_signal("DOGE/USDT:USDT", "long", ["BTC/USDT:USDT"], True, ["a", "b"], [])
+        sig_out = check_signal("DOGE/BRL", "long", ["BTC/BRL"], True, ["a", "b"], [])
         self.assertEqual(sig_out.decision, "reject")
 
-        # Roteamento nunca escolhe trading_bot se bot estiver parado
         rt = route_task("Checar setup", ["scout", "chart", "gates"], [], ["trading_bot", "human_review"], bot_running=False)
         self.assertEqual(rt.decision, "human_review")
 
     def test_gate3_requires_min_oos_trades(self) -> None:
-        # Em ruído puro (demo seed 42) o rsi_mean_reversion fazia PF 1.10 fora da amostra com só 4 trades
-        # e passava no Gate 3. Com o mínimo de trades, o Gate 3 precisa barrar.
         ohlc = df_to_ohlc(generate_demo_data(n_bars=1600))
         rep = run_four_gates(ohlc, STRATEGIES["rsi_mean_reversion"], BacktestConfig(), is_perms=5, wf_perms=3)
         self.assertLess(rep.gate3_wf_metrics["closed_trades"], 30)
-        self.assertGreaterEqual(rep.gate3_wf_pf, 1.05)  # o PF sozinho ainda "passaria"
+        self.assertGreaterEqual(rep.gate3_wf_pf, 1.05)
         self.assertFalse(rep.gate3_passed)
         self.assertFalse(rep.overall_passed)
         self.assertEqual(rep.gate3_min_trades, 30)

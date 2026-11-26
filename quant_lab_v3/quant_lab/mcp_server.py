@@ -1,4 +1,4 @@
-"""Servidor MCP local (v3) para Claude Opus 5.5 — Pesquisa 4-Gates + Desk Bridge Read-Only + Decision Gates."""
+"""Servidor MCP local (v3) para Claude Opus 5.5 — Pesquisa 4-Gates (Spot BRL/USDT + Futures) + Desk Bridge Read-Only + Decision Gates."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ except ImportError as exc:  # pragma: no cover
         "rode pip install \"mcp>=1.2.0,<2\" no mesmo Python usado pelo 'claude mcp add'."
     ) from exc
 
+from quant_lab.brl_ledger import BrlLedger
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.decision_gate import check_signal, guard_action, review_trade, route_task
@@ -40,64 +41,71 @@ MIN_WF_PERMS_REAL = 150   # Gate 4 em dados reais nunca roda com menos que isto
 
 
 def _load_ohlc(
-    symbol: str, interval: str, days: int, demo: bool, market: str = "futures"
+    symbol: str, interval: str, days: int, demo: bool, market: str = "spot_brl"
 ) -> tuple[str, dict]:
     if demo:
         df = generate_demo_data(n_bars=1600, interval=interval)
         return f"DEMO({symbol})", df_to_ohlc(df)
-    if market not in ("futures", "spot"):
-        raise ValueError("market deve ser 'futures' ou 'spot'.")
-    df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=market)  # type: ignore[arg-type]
-    # Futuros mantêm o rótulo original; spot ganha sufixo para não somar no mesmo Bonferroni.
-    label = symbol.upper() if market == "futures" else f"{symbol.upper()}-SPOT"
+    if market not in ("spot_brl", "spot", "futures"):
+        raise ValueError("market deve ser 'spot_brl', 'spot' ou 'futures'.")
+    api_market = "spot" if market in ("spot", "spot_brl") else "futures"
+    df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=api_market)  # type: ignore[arg-type]
+    label = symbol.upper() if api_market == "futures" else f"{symbol.upper()}-SPOT"
     return label, df_to_ohlc(df)
 
 
 # ── Pesquisa Quantitativa (Motor Determinístico + 4 Gates) ────────────────────
 
 @mcp.tool()
-def list_strategies() -> str:
-    """Lista todas as estratégias disponíveis no laboratório com família e parâmetros."""
+def list_strategies(spot_only: bool = False) -> str:
+    """Lista todas as estratégias disponíveis (ou apenas as compatíveis com Spot BRL long-only)."""
     payload = [
         {
             "name": spec.name,
             "family": spec.family,
+            "spot_compatible": spec.spot_compatible,
             "description": spec.description,
             "default_params": spec.default_params,
             "grid_size": len(spec.param_grid),
         }
         for spec in STRATEGIES.values()
+        if not spot_only or spec.spot_compatible
     ]
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
 
 @mcp.tool()
-def list_tradable_tickers(market: str = "futures", quote_asset: str = "USDT") -> str:
-    """Atualiza e retorna os tickers negociáveis na Binance (sem API key)."""
-    symbols = fetch_binance_registry(market=market, quote_asset=quote_asset)  # type: ignore[arg-type]
-    return json.dumps({"market": market, "count": len(symbols), "symbols": symbols[:100]}, indent=2)
+def list_tradable_tickers(market: str = "spot", quote_asset: str = "BRL") -> str:
+    """Atualiza e retorna os tickers negociáveis na Binance (padrão: Spot BRL)."""
+    api_market = "spot" if market in ("spot", "spot_brl") else "futures"
+    symbols = fetch_binance_registry(market=api_market, quote_asset=quote_asset)  # type: ignore[arg-type]
+    return json.dumps({"market": api_market, "quote": quote_asset, "count": len(symbols), "symbols": symbols[:100]}, indent=2)
 
 
 @mcp.tool()
 def run_backtest(
-    strategy: str = "ema_crossover",
-    symbol: str = "BTCUSDT",
+    strategy: str = "donchian_long_only_spot",
+    symbol: str = "BTCBRL",
     interval: str = "4h",
     days: int = 365,
     leverage: float = 1.0,
     demo: bool = False,
-    market: str = "futures",
+    market: str = "spot_brl",
+    initial_capital: float = 1000.0,
 ) -> str:
-    """Roda um backtest determinístico com taxas, slippage e funding rate modelados."""
+    """Roda um backtest determinístico com taxas, slippage, funding (0 no Spot) e benchmark Buy & Hold."""
     spec = get_strategy(strategy)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
     pos = spec.signal_fn(ohlc, **spec.default_params)
-    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    cfg = BacktestConfig.for_market(
+        market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
+    )
     metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
     return json.dumps(
         {
             "symbol": label,
             "strategy": spec.name,
+            "spot_compatible": spec.spot_compatible,
             "params": spec.default_params,
             "bars": int(len(ohlc["close"])),
             "metrics": metrics.to_dict(),
@@ -109,18 +117,18 @@ def run_backtest(
 
 @mcp.tool()
 def run_parameter_sweep(
-    strategy: str = "ema_crossover",
-    symbol: str = "BTCUSDT",
+    strategy: str = "donchian_long_only_spot",
+    symbol: str = "BTCBRL",
     interval: str = "4h",
     days: int = 365,
     leverage: float = 1.0,
     demo: bool = False,
-    market: str = "futures",
+    market: str = "spot_brl",
 ) -> str:
     """Executa varredura de parâmetros para verificar estabilidade (platô vs pico)."""
     spec = get_strategy(strategy)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
-    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    cfg = BacktestConfig.for_market(market=market, leverage=leverage, interval=interval)
     best_params, best_pf, all_runs = optimize_on_slice(ohlc, spec, cfg)
     top5 = sorted(all_runs, key=lambda x: x[1], reverse=True)[:5]
     return json.dumps(
@@ -141,22 +149,24 @@ def run_parameter_sweep(
 
 @mcp.tool()
 def run_validation_gates(
-    strategy: str = "ema_crossover",
-    symbol: str = "BTCUSDT",
+    strategy: str = "donchian_long_only_spot",
+    symbol: str = "BTCBRL",
     interval: str = "4h",
     days: int = 730,
     leverage: float = 1.0,
     is_perms: int = 1000,
     wf_perms: int = 150,
     demo: bool = False,
-    market: str = "futures",
+    market: str = "spot_brl",
+    initial_capital: float = 1000.0,
 ) -> str:
     """Executa os 4 Gates (OHLC), grava no journal anti-p-hacking e atualiza o dashboard HTML."""
     spec = get_strategy(strategy)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
-    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    cfg = BacktestConfig.for_market(
+        market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
+    )
     if not demo:
-        # Pisos para dados reais: menos permutações deixam o p-value ruidoso e fácil de passar por sorte.
         is_perms = max(is_perms, MIN_IS_PERMS_REAL)
         wf_perms = max(wf_perms, MIN_WF_PERMS_REAL)
     report = run_four_gates(ohlc=ohlc, strategy=spec, config=cfg, is_perms=is_perms, wf_perms=wf_perms)
@@ -164,11 +174,18 @@ def run_validation_gates(
     dash_path = build_dashboard()
     out = report.to_dict(compact=True)
     out["symbol"] = label
+    out["currency"] = cfg.currency
     out["bars"] = int(len(ohlc["close"]))
     out["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
     out["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
     out["dashboard_html"] = str(dash_path)
     return json.dumps(out, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def brl_monthly_summary(year_month: str) -> str:
+    """Consulta o livro-razão BRL: vendas brutas do mês (YYYY-MM), P&L realizado e alerta de limite."""
+    return json.dumps(BrlLedger().monthly_sales_summary(year_month), indent=2, ensure_ascii=False)
 
 
 # ── Desk Bridge Read-Only (Freqtrade em 127.0.0.1) ────────────────────────────

@@ -9,3 +9,6 @@ quant_lab_v3/experiments/paper_log.jsonl
 # Config real do Freqtrade (com senha/JWT) nunca vai pro git; só o .example
 quant_lab_v3/bridge/freqtrade-config.json
 .env
+# Livro-razão BRL: compras/vendas e P&L pessoais — nunca versionar
+quant_lab_v3/experiments/brl_ledger.jsonl
+quant_lab_v3/bridge/freqtrade-config.brl.json

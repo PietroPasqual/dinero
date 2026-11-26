@@ -1,4 +1,4 @@
-"""Motor determinístico de backtest com taxas, slippage, funding rate e métricas avançadas."""
+"""Motor determinístico de backtest com taxas, slippage, funding rate, perfil Spot BRL e benchmark Buy & Hold."""
 
 from __future__ import annotations
 
@@ -18,14 +18,62 @@ class BacktestConfig:
     slippage_rate: float = 0.0002      # 0.02% slippage estimado por mudança de posição
     funding_rate_8h: float = 0.0001    # 0.01% a cada 8h (custo médio de carrego em perpétuos)
     interval: str = "4h"
+    currency: str = "USDT"
+
+    @classmethod
+    def for_market(
+        cls,
+        market: str = "futures",
+        leverage: float = 1.0,
+        interval: str = "4h",
+        funding_rate_8h: float | None = None,
+        initial_capital: float = 1000.0,
+    ) -> "BacktestConfig":
+        """Retorna configuração realista por mercado:
+        - spot_brl: Binance Brasil Spot em Real (sem alavancagem, sem funding, spread BRL conservador)
+        - spot: Spot USDT (sem alavancagem, sem funding)
+        - futures: Perpétuos USDT (com funding e alavancagem configurável)
+        """
+        if market == "spot_brl":
+            return cls(
+                initial_capital=initial_capital,
+                leverage=1.0,
+                fee_rate=0.001,        # 0.10% taxa Spot padrão Binance (0.075% com desconto BNB)
+                slippage_rate=0.0005,  # 0.05% conservador para spread/liquidez de pares em BRL
+                funding_rate_8h=0.0 if funding_rate_8h is None else funding_rate_8h,
+                interval=interval,
+                currency="BRL",
+            )
+        if market == "spot":
+            return cls(
+                initial_capital=initial_capital,
+                leverage=1.0,
+                fee_rate=0.001,
+                slippage_rate=0.0002,
+                funding_rate_8h=0.0 if funding_rate_8h is None else funding_rate_8h,
+                interval=interval,
+                currency="USDT",
+            )
+        return cls(
+            initial_capital=initial_capital,
+            leverage=leverage,
+            fee_rate=0.00045,
+            slippage_rate=0.0002,
+            funding_rate_8h=0.0001 if funding_rate_8h is None else funding_rate_8h,
+            interval=interval,
+            currency="USDT",
+        )
 
 
 @dataclass(frozen=True)
 class BacktestMetrics:
+    currency: str
     total_return_pct: float
+    buy_and_hold_return_pct: float
     cagr_pct: float
     final_capital: float
     max_drawdown_pct: float
+    buy_and_hold_max_dd_pct: float
     sharpe_ratio: float
     sortino_ratio: float
     calmar_ratio: float
@@ -59,7 +107,6 @@ def compute_bar_returns(
 
     bar_fees = turnover * (config.fee_rate + config.slippage_rate) * config.leverage
 
-    # Funding proporcional à duração da barra (cobrado de forma conservadora sobre |pos|)
     hours_per_bar = INTERVAL_HOURS.get(config.interval, 4.0)
     funding_per_bar = config.funding_rate_8h * (hours_per_bar / 8.0)
     bar_funding = np.abs(pos_active) * config.leverage * funding_per_bar
@@ -74,7 +121,7 @@ def run_backtest_from_positions(
     config: BacktestConfig = BacktestConfig(),
     return_series: bool = False,
 ) -> BacktestMetrics | tuple[BacktestMetrics, np.ndarray, np.ndarray]:
-    """Executa backtest determinístico e opcionalmente retorna (metrics, equity, drawdown)."""
+    """Executa backtest determinístico com benchmark Buy & Hold e opcionalmente retorna curvas."""
     bar_returns, bar_fees, bar_funding = compute_bar_returns(close, positions, config)
 
     cum_log = np.cumsum(bar_returns)
@@ -84,6 +131,11 @@ def run_backtest_from_positions(
     running_max = np.maximum.accumulate(equity_curve)
     drawdown_curve = (equity_curve - running_max) / running_max
     max_dd = float(np.min(drawdown_curve)) * 100.0
+
+    # Benchmark Buy & Hold no mesmo período (sem alavancagem)
+    bh_return_pct = (float(close[-1]) / float(close[0]) - 1.0) * 100.0
+    bh_run_max = np.maximum.accumulate(close)
+    bh_max_dd = float(np.min((close - bh_run_max) / bh_run_max)) * 100.0
 
     final_capital = float(equity[-1])
     total_return_pct = (final_capital / config.initial_capital - 1.0) * 100.0
@@ -117,10 +169,13 @@ def run_backtest_from_positions(
     win_rate = float(np.mean(trade_returns > 0)) * 100.0 if closed_trades > 0 else 0.0
 
     metrics = BacktestMetrics(
+        currency=config.currency,
         total_return_pct=round(total_return_pct, 2),
+        buy_and_hold_return_pct=round(bh_return_pct, 2),
         cagr_pct=round(cagr_pct, 2),
         final_capital=round(final_capital, 2),
         max_drawdown_pct=round(max_dd, 2),
+        buy_and_hold_max_dd_pct=round(bh_max_dd, 2),
         sharpe_ratio=round(sharpe, 3),
         sortino_ratio=round(sortino, 3),
         calmar_ratio=round(calmar, 3),
