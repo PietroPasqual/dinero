@@ -1,0 +1,185 @@
+"""Gerador de dashboard HTML estático (zero dependências externas) para inspecionar os 4 Gates."""
+
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+
+from .journal import DEFAULT_JOURNAL, load_experiments
+
+
+def _svg_histogram(scores: list[float], real_val: float, title: str, width: int = 420, height: int = 160) -> str:
+    if not scores:
+        return ""
+    mn = min(min(scores), real_val)
+    mx = max(max(scores), real_val)
+    if mx - mn < 1e-6:
+        mx = mn + 0.1
+    bins = 24
+    counts = [0] * bins
+    for s in scores:
+        idx = int((s - mn) / (mx - mn) * (bins - 1))
+        counts[max(0, min(bins - 1, idx))] += 1
+    max_c = max(counts) or 1
+    pad_l, pad_r, pad_t, pad_b = 12, 12, 24, 24
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    bar_w = plot_w / bins
+
+    rects = []
+    for i, c in enumerate(counts):
+        bh = (c / max_c) * plot_h
+        x = pad_l + i * bar_w
+        y = pad_t + (plot_h - bh)
+        rects.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(bar_w - 1.5, 1):.1f}" height="{bh:.1f}" fill="#475569" rx="2"/>')
+
+    real_x = pad_l + ((real_val - mn) / (mx - mn)) * plot_w
+    return (
+        f'<svg viewBox="0 0 {width} {height}" class="chart-svg">'
+        f'<text x="{pad_l}" y="15" fill="#cbd5e1" font-size="11" font-weight="600">{html.escape(title)}</text>'
+        + "".join(rects)
+        + f'<line x1="{real_x:.1f}" y1="{pad_t}" x2="{real_x:.1f}" y2="{pad_t + plot_h}" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="4 2"/>'
+        + f'<text x="{min(real_x + 4, width - 95):.1f}" y="{pad_t + 12}" fill="#4ade80" font-size="10" font-weight="700">Real: {real_val:.3f}</text>'
+        + f'<text x="{pad_l}" y="{height - 6}" fill="#94a3b8" font-size="10">{mn:.2f}</text>'
+        + f'<text x="{width - pad_r - 28}" y="{height - 6}" fill="#94a3b8" font-size="10">{mx:.2f}</text>'
+        + "</svg>"
+    )
+
+
+def _svg_equity(equity: list[float], title: str, width: int = 420, height: int = 160) -> str:
+    if len(equity) < 2:
+        return ""
+    mn, mx = min(equity), max(equity)
+    if mx - mn < 1e-6:
+        mx = mn + 1.0
+    pad_l, pad_r, pad_t, pad_b = 12, 12, 24, 24
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    step = max(1, len(equity) // 180)
+    sampled = equity[::step]
+    pts = []
+    for i, val in enumerate(sampled):
+        x = pad_l + (i / max(len(sampled) - 1, 1)) * plot_w
+        y = pad_t + (1.0 - (val - mn) / (mx - mn)) * plot_h
+        pts.append(f"{x:.1f},{y:.1f}")
+    color = "#22c55e" if equity[-1] >= equity[0] else "#ef4444"
+    return (
+        f'<svg viewBox="0 0 {width} {height}" class="chart-svg">'
+        f'<text x="{pad_l}" y="15" fill="#cbd5e1" font-size="11" font-weight="600">{html.escape(title)}</text>'
+        f'<polyline fill="none" stroke="{color}" stroke-width="2" points="{" ".join(pts)}"/>'
+        f'<text x="{pad_l}" y="{height - 6}" fill="#94a3b8" font-size="10">Min: ${mn:,.0f}</text>'
+        f'<text x="{width - pad_r - 78}" y="{height - 6}" fill="#94a3b8" font-size="10">Max: ${mx:,.0f}</text>'
+        + "</svg>"
+    )
+
+
+def build_dashboard(
+    journal_path: Path = DEFAULT_JOURNAL,
+    output_html: Path = Path("experiments/dashboard.html"),
+) -> Path:
+    """Gera um dashboard HTML auto-contido a partir do journal de experimentos."""
+    experiments = list(reversed(load_experiments(journal_path)))
+    output_html.parent.mkdir(parents=True, exist_ok=True)
+
+    total = len(experiments)
+    passed = sum(1 for e in experiments if e["report"].get("overall_passed"))
+    rejected = total - passed
+
+    cards_html: list[str] = []
+    for idx, exp in enumerate(experiments, start=1):
+        rep = exp["report"]
+        ok = rep.get("overall_passed", False)
+        badge_cls = "badge-pass" if ok else "badge-fail"
+        badge_txt = "APROVADA (PAPER)" if ok else "REJEITADA"
+        wf_m = rep.get("gate3_wf_metrics", {})
+
+        g_pills = "".join(
+            f'<span class="pill {"pill-ok" if flag else "pill-no"}">{label}: {"PASS" if flag else "FAIL"}</span>'
+            for label, flag in [
+                (f"G1 PF {rep['gate1_in_sample_pf']}", rep["gate1_passed"]),
+                (f"G2 p={rep['gate2_p_value']}", rep["gate2_passed"]),
+                (f"G3 WF PF {rep['gate3_wf_pf']}", rep["gate3_passed"]),
+                (f"G4 WF p={rep['gate4_wf_p_value']}", rep["gate4_passed"]),
+            ]
+        )
+
+        hist_g2 = _svg_histogram(rep.get("gate2_perm_scores", []), rep["gate1_in_sample_pf"], "Gate 2 — Permutação In-Sample (PF)")
+        hist_g4 = _svg_histogram(rep.get("gate4_perm_scores", []), rep["gate3_wf_pf"], "Gate 4 — Permutação Walk-Forward (PF)")
+        eq_svg = _svg_equity(rep.get("gate3_equity_curve", []), "Gate 3 — Curva de Patrimônio Out-of-Sample")
+
+        cards_html.append(
+            f"""
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2>#{idx} · {html.escape(rep['strategy'])} <span class="muted">({html.escape(exp['symbol'])} · {html.escape(exp['interval'])})</span></h2>
+                  <p class="verdict">{html.escape(rep['verdict'])}</p>
+                </div>
+                <span class="badge {badge_cls}">{badge_txt}</span>
+              </div>
+              <div class="pills">{g_pills}</div>
+              <div class="meta-grid">
+                <div><span>Melhores Parâmetros</span><strong>{html.escape(json.dumps(rep['best_params']))}</strong></div>
+                <div><span>Platô Lucrativo (G1)</span><strong>{rep['gate1_plateau_ratio_pct']}%</strong></div>
+                <div><span>Retorno OOS (G3)</span><strong>{wf_m.get('total_return_pct', 0)}%</strong></div>
+                <div><span>Max Drawdown OOS</span><strong>{wf_m.get('max_drawdown_pct', 0)}%</strong></div>
+                <div><span>Sharpe / Sortino</span><strong>{wf_m.get('sharpe_ratio', 0)} / {wf_m.get('sortino_ratio', 0)}</strong></div>
+                <div><span>Testes no ativo (Bonferroni α)</span><strong>{exp.get('tests_on_this_symbol', 1)} (α={exp.get('bonferroni_wf_alpha', 0.05)})</strong></div>
+              </div>
+              <div class="charts">{eq_svg}{hist_g2}{hist_g4}</div>
+            </article>
+            """
+        )
+
+    page = f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Quant Lab v2 — Painel de Pesquisa</title>
+<style>
+  body {{ margin: 0; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+  .wrap {{ max-width: 1220px; margin: 0 auto; padding: 28px 20px 60px; }}
+  h1 {{ margin: 0 0 6px; font-size: 26px; }}
+  .sub {{ color: #94a3b8; margin: 0 0 22px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }}
+  .kpi {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px; }}
+  .kpi span {{ display: block; font-size: 12px; color: #94a3b8; }}
+  .kpi strong {{ font-size: 24px; }}
+  .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px; margin-bottom: 18px; }}
+  .card-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }}
+  .card-head h2 {{ margin: 0; font-size: 18px; }}
+  .muted {{ color: #94a3b8; font-weight: 400; font-size: 14px; }}
+  .verdict {{ margin: 6px 0 0; color: #cbd5e1; font-size: 13px; }}
+  .badge {{ padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }}
+  .badge-pass {{ background: #14532d; color: #86efac; }}
+  .badge-fail {{ background: #450a0a; color: #fca5a5; }}
+  .pills {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }}
+  .pill {{ padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }}
+  .pill-ok {{ background: #064e3b; color: #6ee7b7; }}
+  .pill-no {{ background: #3f1d2b; color: #fda4af; }}
+  .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 14px; }}
+  .meta-grid div {{ background: #0f172a; border-radius: 8px; padding: 10px 12px; }}
+  .meta-grid span {{ display: block; font-size: 11px; color: #94a3b8; margin-bottom: 3px; }}
+  .meta-grid strong {{ font-size: 13px; }}
+  .charts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }}
+  .chart-svg {{ width: 100%; height: auto; background: #0f172a; border-radius: 8px; border: 1px solid #334155; }}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Quant Lab v2 — Painel de Pesquisa & 4 Gates</h1>
+    <p class="sub">Registro auditável de todas as estratégias testadas, p-values de permutação e controle de múltiplos testes.</p>
+    <div class="kpis">
+      <div class="kpi"><span>Total de Experimentos</span><strong>{total}</strong></div>
+      <div class="kpi"><span>Aprovadas (Paper)</span><strong style="color:#4ade80">{passed}</strong></div>
+      <div class="kpi"><span>Rejeitadas nos Gates</span><strong style="color:#f87171">{rejected}</strong></div>
+    </div>
+    {"".join(cards_html) if cards_html else '<p class="sub">Nenhum experimento registrado ainda.</p>'}
+  </div>
+</body>
+</html>
+"""
+    output_html.write_text(page, encoding="utf-8")
+    return output_html

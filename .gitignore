@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+quant_lab_v3/data_cache/
+quant_lab_v3/experiments/dashboard.html
+quant_lab_v3/experiments/paper_state.json
+quant_lab_v3/experiments/paper_log.jsonl
+# Config real do Freqtrade (com senha/JWT) nunca vai pro git; só o .example
+quant_lab_v3/bridge/freqtrade-config.json
+.env

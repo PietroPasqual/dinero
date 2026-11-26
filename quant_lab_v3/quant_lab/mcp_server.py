@@ -1,0 +1,255 @@
+"""Servidor MCP local (v3) para Claude Opus 5.5 — Pesquisa 4-Gates + Desk Bridge Read-Only + Decision Gates."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+# O Claude Code lança o servidor a partir do diretório onde ele foi aberto. Sem isto,
+# experiments/ (journal + dashboard) e data_cache/ seriam criados em lugares diferentes
+# a cada sessão, fragmentando o journal e zerando a contagem de Bonferroni.
+os.chdir(_PROJECT_ROOT)
+
+try:
+    from mcp.server.fastmcp import FastMCP
+except ImportError as exc:  # pragma: no cover
+    raise SystemExit(
+        f"Não foi possível importar FastMCP ({exc}). Este servidor usa a API do mcp 1.x: "
+        "rode pip install \"mcp>=1.2.0,<2\" no mesmo Python usado pelo 'claude mcp add'."
+    ) from exc
+
+from quant_lab.dashboard import build_dashboard
+from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
+from quant_lab.decision_gate import check_signal, guard_action, review_trade, route_task
+from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
+from quant_lab.freqtrade_bridge import FreqtradeReadOnlyBridge
+from quant_lab.gates import optimize_on_slice, run_four_gates
+from quant_lab.journal import log_experiment
+from quant_lab.strategies import STRATEGIES, get_strategy
+
+mcp = FastMCP("quant-lab-v3")
+
+MIN_IS_PERMS_REAL = 1000  # Gate 2 em dados reais nunca roda com menos que isto
+MIN_WF_PERMS_REAL = 150   # Gate 4 em dados reais nunca roda com menos que isto
+
+
+def _load_ohlc(
+    symbol: str, interval: str, days: int, demo: bool, market: str = "futures"
+) -> tuple[str, dict]:
+    if demo:
+        df = generate_demo_data(n_bars=1600, interval=interval)
+        return f"DEMO({symbol})", df_to_ohlc(df)
+    if market not in ("futures", "spot"):
+        raise ValueError("market deve ser 'futures' ou 'spot'.")
+    df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=market)  # type: ignore[arg-type]
+    # Futuros mantêm o rótulo original; spot ganha sufixo para não somar no mesmo Bonferroni.
+    label = symbol.upper() if market == "futures" else f"{symbol.upper()}-SPOT"
+    return label, df_to_ohlc(df)
+
+
+# ── Pesquisa Quantitativa (Motor Determinístico + 4 Gates) ────────────────────
+
+@mcp.tool()
+def list_strategies() -> str:
+    """Lista todas as estratégias disponíveis no laboratório com família e parâmetros."""
+    payload = [
+        {
+            "name": spec.name,
+            "family": spec.family,
+            "description": spec.description,
+            "default_params": spec.default_params,
+            "grid_size": len(spec.param_grid),
+        }
+        for spec in STRATEGIES.values()
+    ]
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def list_tradable_tickers(market: str = "futures", quote_asset: str = "USDT") -> str:
+    """Atualiza e retorna os tickers negociáveis na Binance (sem API key)."""
+    symbols = fetch_binance_registry(market=market, quote_asset=quote_asset)  # type: ignore[arg-type]
+    return json.dumps({"market": market, "count": len(symbols), "symbols": symbols[:100]}, indent=2)
+
+
+@mcp.tool()
+def run_backtest(
+    strategy: str = "ema_crossover",
+    symbol: str = "BTCUSDT",
+    interval: str = "4h",
+    days: int = 365,
+    leverage: float = 1.0,
+    demo: bool = False,
+    market: str = "futures",
+) -> str:
+    """Roda um backtest determinístico com taxas, slippage e funding rate modelados."""
+    spec = get_strategy(strategy)
+    label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
+    pos = spec.signal_fn(ohlc, **spec.default_params)
+    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
+    return json.dumps(
+        {
+            "symbol": label,
+            "strategy": spec.name,
+            "params": spec.default_params,
+            "bars": int(len(ohlc["close"])),
+            "metrics": metrics.to_dict(),
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def run_parameter_sweep(
+    strategy: str = "ema_crossover",
+    symbol: str = "BTCUSDT",
+    interval: str = "4h",
+    days: int = 365,
+    leverage: float = 1.0,
+    demo: bool = False,
+    market: str = "futures",
+) -> str:
+    """Executa varredura de parâmetros para verificar estabilidade (platô vs pico)."""
+    spec = get_strategy(strategy)
+    label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
+    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    best_params, best_pf, all_runs = optimize_on_slice(ohlc, spec, cfg)
+    top5 = sorted(all_runs, key=lambda x: x[1], reverse=True)[:5]
+    return json.dumps(
+        {
+            "symbol": label,
+            "strategy": spec.name,
+            "best_params": best_params,
+            "best_profit_factor": round(best_pf, 3),
+            "profitable_configs_pct": round(
+                sum(1 for _, pf in all_runs if pf > 1.05) / len(all_runs) * 100.0, 1
+            ),
+            "top5": [{"params": p, "profit_factor": round(s, 3)} for p, s in top5],
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def run_validation_gates(
+    strategy: str = "ema_crossover",
+    symbol: str = "BTCUSDT",
+    interval: str = "4h",
+    days: int = 730,
+    leverage: float = 1.0,
+    is_perms: int = 1000,
+    wf_perms: int = 150,
+    demo: bool = False,
+    market: str = "futures",
+) -> str:
+    """Executa os 4 Gates (OHLC), grava no journal anti-p-hacking e atualiza o dashboard HTML."""
+    spec = get_strategy(strategy)
+    label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
+    cfg = BacktestConfig(leverage=leverage, interval=interval)
+    if not demo:
+        # Pisos para dados reais: menos permutações deixam o p-value ruidoso e fácil de passar por sorte.
+        is_perms = max(is_perms, MIN_IS_PERMS_REAL)
+        wf_perms = max(wf_perms, MIN_WF_PERMS_REAL)
+    report = run_four_gates(ohlc=ohlc, strategy=spec, config=cfg, is_perms=is_perms, wf_perms=wf_perms)
+    entry = log_experiment(label, interval, report)
+    dash_path = build_dashboard()
+    out = report.to_dict(compact=True)
+    out["symbol"] = label
+    out["bars"] = int(len(ohlc["close"]))
+    out["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
+    out["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
+    out["dashboard_html"] = str(dash_path)
+    return json.dumps(out, indent=2, ensure_ascii=False)
+
+
+# ── Desk Bridge Read-Only (Freqtrade em 127.0.0.1) ────────────────────────────
+
+@mcp.tool()
+def bot_status() -> str:
+    """Lê trades abertos do Freqtrade (somente leitura, nunca envia ordens)."""
+    return json.dumps(FreqtradeReadOnlyBridge().bot_status(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def bot_profit() -> str:
+    """Lê resumo de P&L de trades fechados no Freqtrade (somente leitura)."""
+    return json.dumps(FreqtradeReadOnlyBridge().bot_profit(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def bot_balance() -> str:
+    """Lê saldo atual por moeda no Freqtrade (somente leitura)."""
+    return json.dumps(FreqtradeReadOnlyBridge().bot_balance(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def bot_whitelist() -> str:
+    """Lê a whitelist de pares autorizados no Freqtrade (somente leitura)."""
+    return json.dumps(FreqtradeReadOnlyBridge().bot_whitelist(), indent=2, ensure_ascii=False)
+
+
+# ── Camada de Decisão Tipada (Local ou TypeSafe Jev) ──────────────────────────
+
+@mcp.tool()
+def gate_route_task(
+    objective: str,
+    completed_work: list[str],
+    blockers: list[str],
+    available_seats: list[str],
+    bot_running: bool = True,
+) -> str:
+    """Escolhe o próximo assento disponível (SCOUT, CHART, RESEARCH, trading_bot, human_review)."""
+    res = route_task(objective, completed_work, blockers, available_seats, bot_running)
+    return json.dumps(res.to_dict(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def gate_check_signal(
+    pair: str,
+    direction: str,
+    whitelist: list[str],
+    passed_four_gates: bool,
+    evidence_items: list[str],
+    known_conflicts: list[str],
+) -> str:
+    """Avalia um sinal retornando estritamente: accept, verify_more ou reject."""
+    res = check_signal(pair, direction, whitelist, passed_four_gates, evidence_items, known_conflicts)
+    return json.dumps(res.to_dict(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def gate_review_trade(
+    planned_entry: float,
+    planned_stop: float,
+    planned_target: float,
+    actual_fills: list[dict],
+    tolerance_pct: float = 1.0,
+) -> str:
+    """Audita um trade fechado contra os fills reais: closed_as_planned, verify_more ou mismatch."""
+    res = review_trade(planned_entry, planned_stop, planned_target, actual_fills, tolerance_pct)
+    return json.dumps(res.to_dict(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def gate_guard_action(
+    proposed_action: str,
+    autonomy_level: int,
+    dry_run: bool = True,
+    money_at_risk_usd: float = 0.0,
+) -> str:
+    """Verifica a política de autonomia (0-4): allow, confirm, human_review ou deny."""
+    res = guard_action(proposed_action, autonomy_level, dry_run, money_at_risk_usd)
+    return json.dumps(res.to_dict(), indent=2, ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    mcp.run()
