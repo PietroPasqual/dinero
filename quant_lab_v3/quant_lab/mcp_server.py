@@ -29,9 +29,10 @@ from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.decision_gate import check_signal, guard_action, review_trade, route_task
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
+from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario as _glossario
 from quant_lab.freqtrade_bridge import FreqtradeReadOnlyBridge
 from quant_lab.gates import optimize_on_slice, run_four_gates
-from quant_lab.journal import log_experiment
+from quant_lab.journal import load_experiments, log_experiment
 from quant_lab.strategies import STRATEGIES, get_strategy
 
 mcp = FastMCP("quant-lab-v3")
@@ -103,6 +104,7 @@ def run_backtest(
     metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
     return json.dumps(
         {
+            "explicacao_simples": explain_backtest(metrics.to_dict(), initial_capital=initial_capital),
             "symbol": label,
             "strategy": spec.name,
             "spot_compatible": spec.spot_compatible,
@@ -172,7 +174,12 @@ def run_validation_gates(
     report = run_four_gates(ohlc=ohlc, strategy=spec, config=cfg, is_perms=is_perms, wf_perms=wf_perms)
     entry = log_experiment(label, interval, report)
     dash_path = build_dashboard()
-    out = report.to_dict(compact=True)
+    out = {
+        "explicacao_simples": explain_gates(
+            report.to_dict(compact=True), entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"]
+        )
+    }
+    out.update(report.to_dict(compact=True))
     out["symbol"] = label
     out["currency"] = cfg.currency
     out["bars"] = int(len(ohlc["close"]))
@@ -180,6 +187,20 @@ def run_validation_gates(
     out["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
     out["dashboard_html"] = str(dash_path)
     return json.dumps(out, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def glossario(termo: str = "") -> str:
+    """Explica em português simples um termo (ex.: 'drawdown', 'p-value', 'profit factor', 'bonferroni').
+    Sem termo, retorna o glossário inteiro. Use sempre que o usuário não entender uma palavra."""
+    return json.dumps(_glossario(termo), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def resumo_do_laboratorio() -> str:
+    """Resumo simples de tudo que já foi testado: quantos testes, se algo foi aprovado e quão exigente
+    está a régua (Bonferroni) para o próximo teste em cada ativo. Não roda nada novo."""
+    return json.dumps(explain_journal(load_experiments()), indent=2, ensure_ascii=False)
 
 
 @mcp.tool()

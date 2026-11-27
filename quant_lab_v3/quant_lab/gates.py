@@ -10,6 +10,15 @@ from .engine import BacktestConfig, fast_profit_factor, run_backtest_from_positi
 from .strategies import StrategySpec
 
 
+# Réguas de aprovação dos 4 Gates (usadas também pelas explicações em quant_lab/explain.py).
+G1_MIN_PF = 1.15          # Gate 1: profit factor mínimo dentro da amostra
+G1_MIN_PLATEAU = 0.40     # Gate 1: fração mínima de combinações de parâmetros lucrativas
+G1_PLATEAU_PF = 1.05      # Gate 1: PF a partir do qual uma combinação conta como lucrativa
+G2_ALPHA = 0.01           # Gate 2: p-value máximo da permutação dentro da amostra
+G3_MIN_PF = 1.05          # Gate 3: profit factor mínimo fora da amostra
+G4_ALPHA = 0.05           # Gate 4: p-value máximo da permutação fora da amostra
+
+
 def slice_ohlc(ohlc: dict[str, np.ndarray], start: int, end: int | None = None) -> dict[str, np.ndarray]:
     return {k: v[start:end] for k, v in ohlc.items()}
 
@@ -182,8 +191,8 @@ def run_four_gates(
 
     # Gate 1: In-sample + checagem de platô
     best_params, best_pf, sweep = optimize_on_slice(train_ohlc, strategy, config)
-    profitable_share = sum(1 for _, s in sweep if s > 1.05) / max(len(sweep), 1)
-    gate1_passed = best_pf >= 1.15 and profitable_share >= 0.40
+    profitable_share = sum(1 for _, s in sweep if s > G1_PLATEAU_PF) / max(len(sweep), 1)
+    gate1_passed = best_pf >= G1_MIN_PF and profitable_share >= G1_MIN_PLATEAU
 
     # Gate 2: In-sample OHLC permutation test
     is_perm_scores: list[float] = []
@@ -195,7 +204,7 @@ def run_four_gates(
         if perm_pf >= best_pf:
             beats_is += 1
     gate2_p = (beats_is + 1) / (is_perms + 1)
-    gate2_passed = gate2_p < 0.01
+    gate2_passed = gate2_p < G2_ALPHA
 
     # Gate 3: Walk-Forward
     oos_positions, wf_pf = run_walk_forward(ohlc, strategy, config, train_bars, test_bars)
@@ -204,7 +213,7 @@ def run_four_gates(
     )
     # Mínimo de trades fora da amostra: com poucos trades o PF é ruído (ex.: 4 trades passavam em série aleatória).
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades
-    gate3_passed = wf_pf >= 1.05 and wf_metrics.total_return_pct > 0 and gate3_enough_trades
+    gate3_passed = wf_pf >= G3_MIN_PF and wf_metrics.total_return_pct > 0 and gate3_enough_trades
 
     # Gate 4: Walk-Forward OHLC Permutation Test
     wf_perm_scores: list[float] = []
@@ -216,7 +225,7 @@ def run_four_gates(
         if perm_wf_pf >= wf_pf:
             beats_wf += 1
     gate4_p = (beats_wf + 1) / (wf_perms + 1)
-    gate4_passed = gate4_p < 0.05
+    gate4_passed = gate4_p < G4_ALPHA
 
     overall = gate1_passed and gate2_passed and gate3_passed and gate4_passed
     if overall:

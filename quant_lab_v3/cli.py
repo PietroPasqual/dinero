@@ -1,4 +1,7 @@
-"""CLI completa do Quant Lab v3 (backtest, 4-gates, batch, dashboard, registry e perfil Spot BRL)."""
+"""CLI do Quant Lab v3 (backtest, 4-gates, batch, dashboard, registry, perfil Spot BRL e modo iniciante).
+
+Primeira vez? Rode:  python cli.py comecar
+"""
 
 from __future__ import annotations
 
@@ -8,9 +11,60 @@ import json
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
+from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
 from quant_lab.gates import run_four_gates
-from quant_lab.journal import log_experiment
+from quant_lab.journal import load_experiments, log_experiment
 from quant_lab.strategies import STRATEGIES, get_strategy
+
+
+# Mesmos pisos do servidor MCP: em dados reais, poucas permutações deixam o p-value fácil de passar por sorte.
+MIN_IS_PERMS_REAL = 1000
+MIN_WF_PERMS_REAL = 150
+
+
+def _print_explicacao(exp: dict) -> None:
+    print(f"\n{exp['semaforo']}  {exp['resumo']}")
+    for linha in exp.get("explicacao", []):
+        print(f"   • {linha}")
+    for g in exp.get("gates", []):
+        marca = "✅" if g["passou"] else "❌"
+        print(f"   {marca} Gate {g['gate']} — {g['pergunta']}\n      {g['explicacao']}")
+    for aviso in exp.get("atencao", []):
+        print(f"   ⚠️  {aviso}")
+    if exp.get("proximo_passo"):
+        print(f"   ➡️  {exp['proximo_passo']}")
+
+
+def _comecar() -> None:
+    print("""
+Bem-vindo ao Quant Lab. Em uma frase: ele testa regras de compra e venda no passado e
+diz, com testes estatísticos, se o resultado é real ou foi sorte. Ele NUNCA envia ordens.
+
+Vamos fazer um teste de mentira, offline, para você ver como funciona.
+""")
+    df = generate_demo_data(n_bars=1600)
+    ohlc = df_to_ohlc(df)
+    spec = get_strategy("donchian_long_only_spot")
+    cfg = BacktestConfig.for_market(market="spot_brl")
+    metrics = run_backtest_from_positions(ohlc["close"], spec.signal_fn(ohlc, **spec.default_params), cfg)
+    print(f"Estratégia: {spec.name} — {spec.description}")
+    print("Dados: preços inventados (aleatórios), só para demonstração.")
+    _print_explicacao(explain_backtest(metrics.to_dict(), cfg.initial_capital))
+    print("""
+Próximos passos, em ordem (cada um explica o resultado em português):
+  1. python cli.py list                       → ver as estratégias disponíveis
+  2. python cli.py gates --demo --is-perms 100 --wf-perms 50
+                                              → os 4 testes completos, ainda com dados de mentira
+  3. python cli.py gates --symbol BTCBRL --days 730
+                                              → os 4 testes com preços reais do Bitcoin em Reais (2-4 min).
+                                                Atenção: cada teste real conta no orçamento do ativo (ver 'resumo').
+  4. python cli.py dashboard                  → abre um painel visual em experiments/dashboard.html
+  5. python cli.py resumo                     → o que já foi testado e se algo foi aprovado
+  6. python cli.py glossario drawdown         → explica qualquer termo (ou só 'glossario' para todos)
+
+Regra de ouro: só considere operar algo que passou nos 4 testes E depois em 2 semanas de
+paper trading (dinheiro de mentira). Até hoje, nenhuma estratégia passou.
+""")
 
 
 def main() -> None:
@@ -19,9 +73,11 @@ def main() -> None:
     )
     parser.add_argument(
         "command",
-        choices=["list", "registry", "backtest", "gates", "batch", "dashboard"],
-        help="Comando a executar",
+        choices=["comecar", "list", "registry", "backtest", "gates", "batch", "dashboard", "resumo", "glossario"],
+        help="Comando a executar (primeira vez: comecar)",
     )
+    parser.add_argument("termo", nargs="?", default="", help="Termo para o comando glossario (ex.: drawdown)")
+    parser.add_argument("--detalhes", action="store_true", help="Mostra também o JSON técnico completo")
     parser.add_argument("--strategy", default="donchian_long_only_spot", help="Nome da estratégia")
     parser.add_argument("--symbol", default=None, help="Par na Binance (ex: BTCBRL em spot_brl, BTCUSDT em futures)")
     parser.add_argument("--interval", default="4h", choices=["15m", "1h", "4h", "1d"])
@@ -50,6 +106,24 @@ def main() -> None:
     api_market = "spot" if is_spot else "futures"
     default_quote = "BRL" if args.market == "spot_brl" else "USDT"
     symbol = (args.symbol or f"BTC{default_quote}").upper()
+
+    if args.command == "comecar":
+        _comecar()
+        return
+
+    if args.command == "glossario":
+        for termo, texto in glossario(args.termo).items():
+            print(f"\n{termo.replace('_', ' ').upper()}\n  {texto}")
+        return
+
+    if args.command == "resumo":
+        r = explain_journal(load_experiments())
+        print(f"\n{r['semaforo']}  {r['resumo']}")
+        for a in r["por_ativo"]:
+            alvo = f"{a['proximo_teste_precisa_p_menor_que']:.4f}".replace(".", ",")
+            print(f"   • {a['ativo']}: {a['testes_feitos']} testes; o próximo precisa de p < {alvo}")
+        print(f"   ℹ️  {r['lembrete']}")
+        return
 
     if args.command == "list":
         for spec in STRATEGIES.values():
@@ -88,8 +162,15 @@ def main() -> None:
         pos = spec.signal_fn(ohlc, **spec.default_params)
         metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
         print(f"\n=== {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
-        print(json.dumps(metrics.to_dict(), indent=2, ensure_ascii=False))
+        _print_explicacao(explain_backtest(metrics.to_dict(), cfg.initial_capital))
+        if args.detalhes:
+            print(json.dumps(metrics.to_dict(), indent=2, ensure_ascii=False))
         return
+
+    is_perms, wf_perms = args.is_perms, args.wf_perms
+    if not args.demo and (is_perms < MIN_IS_PERMS_REAL or wf_perms < MIN_WF_PERMS_REAL):
+        is_perms, wf_perms = max(is_perms, MIN_IS_PERMS_REAL), max(wf_perms, MIN_WF_PERMS_REAL)
+        print(f"Dados reais: usando {is_perms}/{wf_perms} permutações (mínimo para o teste ser confiável).")
 
     if args.command == "batch":
         targets = (
@@ -106,14 +187,16 @@ def main() -> None:
             ohlc=ohlc,
             strategy=spec,
             config=cfg,
-            is_perms=args.is_perms,
-            wf_perms=args.wf_perms,
+            is_perms=is_perms,
+            wf_perms=wf_perms,
         )
         entry = log_experiment(source_label, args.interval, report)
         summary = report.to_dict(compact=True)
         summary["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
         summary["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
-        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        _print_explicacao(explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"]))
+        if args.detalhes:
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
 
     dash = build_dashboard()
     print(f"\nDashboard HTML gerado em: {dash}")

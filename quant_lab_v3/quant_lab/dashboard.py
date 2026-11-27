@@ -6,6 +6,7 @@ import html
 import json
 from pathlib import Path
 
+from .explain import GLOSSARIO, explain_gates, explain_journal
 from .journal import DEFAULT_JOURNAL, load_experiments
 
 
@@ -47,7 +48,7 @@ def _svg_histogram(scores: list[float], real_val: float, title: str, width: int 
     )
 
 
-def _svg_equity(equity: list[float], title: str, width: int = 420, height: int = 160) -> str:
+def _svg_equity(equity: list[float], title: str, width: int = 420, height: int = 160, moeda: str = "$") -> str:
     if len(equity) < 2:
         return ""
     mn, mx = min(equity), max(equity)
@@ -68,8 +69,8 @@ def _svg_equity(equity: list[float], title: str, width: int = 420, height: int =
         f'<svg viewBox="0 0 {width} {height}" class="chart-svg">'
         f'<text x="{pad_l}" y="15" fill="#cbd5e1" font-size="11" font-weight="600">{html.escape(title)}</text>'
         f'<polyline fill="none" stroke="{color}" stroke-width="2" points="{" ".join(pts)}"/>'
-        f'<text x="{pad_l}" y="{height - 6}" fill="#94a3b8" font-size="10">Min: ${mn:,.0f}</text>'
-        f'<text x="{width - pad_r - 78}" y="{height - 6}" fill="#94a3b8" font-size="10">Max: ${mx:,.0f}</text>'
+        f'<text x="{pad_l}" y="{height - 6}" fill="#94a3b8" font-size="10">Mín: {moeda} {mn:,.0f}</text>'
+        f'<text x="{width - pad_r - 90}" y="{height - 6}" fill="#94a3b8" font-size="10">Máx: {moeda} {mx:,.0f}</text>'
         + "</svg>"
     )
 
@@ -79,10 +80,13 @@ def build_dashboard(
     output_html: Path = Path("experiments/dashboard.html"),
 ) -> Path:
     """Gera um dashboard HTML auto-contido a partir do journal de experimentos."""
-    experiments = list(reversed(load_experiments(journal_path)))
+    all_rows = load_experiments(journal_path)
+    experiments = list(reversed(all_rows))
+    visao = explain_journal(all_rows)
     output_html.parent.mkdir(parents=True, exist_ok=True)
 
     total = len(experiments)
+    n_demo = sum(1 for e in experiments if str(e["symbol"]).upper().startswith("DEMO"))
     passed = sum(1 for e in experiments if e["report"].get("overall_passed"))
     rejected = total - passed
 
@@ -93,6 +97,15 @@ def build_dashboard(
         badge_cls = "badge-pass" if ok else "badge-fail"
         badge_txt = "APROVADA (PAPER)" if ok else "REJEITADA"
         wf_m = rep.get("gate3_wf_metrics", {})
+        exp_s = explain_gates(rep, exp.get("bonferroni_wf_alpha"), exp.get("tests_on_this_symbol"))
+        is_demo = str(exp["symbol"]).upper().startswith("DEMO")
+        gate_lines = "".join(
+            f'<li class="{"ok" if g["passou"] else "no"}"><b>{"✅" if g["passou"] else "❌"} Gate {g["gate"]} — '
+            f'{html.escape(g["pergunta"])}</b><br>{html.escape(g["explicacao"])}</li>'
+            for g in exp_s["gates"]
+        )
+        avisos = "".join(f'<p class="warn">⚠️ {html.escape(a)}</p>' for a in exp_s["atencao"])
+        demo_tag = '<span class="demo">dados de mentira (demo)</span>' if is_demo else ""
 
         g_pills = "".join(
             f'<span class="pill {"pill-ok" if flag else "pill-no"}">{label}: {"PASS" if flag else "FAIL"}</span>'
@@ -106,18 +119,25 @@ def build_dashboard(
 
         hist_g2 = _svg_histogram(rep.get("gate2_perm_scores", []), rep["gate1_in_sample_pf"], "Gate 2 — Permutação In-Sample (PF)")
         hist_g4 = _svg_histogram(rep.get("gate4_perm_scores", []), rep["gate3_wf_pf"], "Gate 4 — Permutação Walk-Forward (PF)")
-        eq_svg = _svg_equity(rep.get("gate3_equity_curve", []), "Gate 3 — Curva de Patrimônio Out-of-Sample")
+        eq_svg = _svg_equity(
+            rep.get("gate3_equity_curve", []), "Gate 3 — Saldo no trecho que ela nunca viu", moeda=exp_s["moeda"]
+        )
 
         cards_html.append(
             f"""
             <article class="card">
               <div class="card-head">
                 <div>
-                  <h2>#{idx} · {html.escape(rep['strategy'])} <span class="muted">({html.escape(exp['symbol'])} · {html.escape(exp['interval'])})</span></h2>
-                  <p class="verdict">{html.escape(rep['verdict'])}</p>
+                  <h2>#{idx} · {html.escape(rep['strategy'])} <span class="muted">({html.escape(exp['symbol'])} · {html.escape(exp['interval'])})</span> {demo_tag}</h2>
+                  <p class="plain">{exp_s['semaforo']} {html.escape(exp_s['resumo'])}</p>
                 </div>
                 <span class="badge {badge_cls}">{badge_txt}</span>
               </div>
+              <ul class="gates">{gate_lines}</ul>
+              {avisos}
+              <p class="next">➡️ {html.escape(exp_s['proximo_passo'])}</p>
+              <details class="tech"><summary>Números e gráficos técnicos</summary>
+              <p class="verdict">{html.escape(rep['verdict'])}</p>
               <div class="pills">{g_pills}</div>
               <div class="meta-grid">
                 <div><span>Melhores Parâmetros</span><strong>{html.escape(json.dumps(rep['best_params']))}</strong></div>
@@ -128,16 +148,22 @@ def build_dashboard(
                 <div><span>Testes no ativo (Bonferroni α)</span><strong>{exp.get('tests_on_this_symbol', 1)} (α={exp.get('bonferroni_wf_alpha', 0.05)})</strong></div>
               </div>
               <div class="charts">{eq_svg}{hist_g2}{hist_g4}</div>
+              <p class="hint">Nos histogramas, as barras cinzas são os mercados falsos (embaralhados) e a linha verde é o
+              resultado real. Se a linha verde está no meio das barras, o resultado é indistinguível do acaso.</p>
+              </details>
             </article>
             """
         )
 
+    glossary_html = "".join(
+        f"<dt>{html.escape(k.replace('_', ' '))}</dt><dd>{html.escape(v)}</dd>" for k, v in GLOSSARIO.items()
+    )
     page = f"""<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Quant Lab v2 — Painel de Pesquisa</title>
+<title>Quant Lab — Painel</title>
 <style>
   body {{ margin: 0; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
   .wrap {{ max-width: 1220px; margin: 0 auto; padding: 28px 20px 60px; }}
@@ -164,17 +190,39 @@ def build_dashboard(
   .meta-grid span {{ display: block; font-size: 11px; color: #94a3b8; margin-bottom: 3px; }}
   .meta-grid strong {{ font-size: 13px; }}
   .charts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }}
+  .plain {{ margin: 8px 0 0; font-size: 15px; font-weight: 600; }}
+  .demo {{ font-size: 11px; background: #334155; color: #cbd5e1; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }}
+  .gates {{ list-style: none; padding: 0; margin: 14px 0 6px; display: grid; gap: 8px; }}
+  .gates li {{ background: #0f172a; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45; border-left: 3px solid #475569; }}
+  .gates li.ok {{ border-left-color: #22c55e; }}
+  .gates li.no {{ border-left-color: #ef4444; }}
+  .warn {{ background: #422006; color: #fde68a; border-radius: 8px; padding: 9px 12px; font-size: 13px; margin: 8px 0; }}
+  .next {{ font-size: 13px; color: #cbd5e1; margin: 10px 0; }}
+  details.tech {{ margin-top: 10px; }}
+  details summary {{ cursor: pointer; color: #93c5fd; font-size: 13px; padding: 6px 0; }}
+  .hint {{ color: #94a3b8; font-size: 12px; }}
+  .overview {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }}
+  .overview p {{ margin: 0 0 8px; line-height: 1.5; }}
+  .glossary dt {{ font-weight: 700; margin-top: 10px; text-transform: capitalize; }}
+  .glossary dd {{ margin: 2px 0 0; color: #cbd5e1; font-size: 13px; line-height: 1.5; }}
   .chart-svg {{ width: 100%; height: auto; background: #0f172a; border-radius: 8px; border: 1px solid #334155; }}
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>Quant Lab v2 — Painel de Pesquisa & 4 Gates</h1>
-    <p class="sub">Registro auditável de todas as estratégias testadas, p-values de permutação e controle de múltiplos testes.</p>
+    <h1>Quant Lab — Painel de Pesquisa</h1>
+    <p class="sub">Cada cartão é uma regra de compra e venda testada no passado. Para ser aprovada, ela precisa passar
+    nos 4 testes (Gates). Este painel só mostra testes: nenhuma ordem é enviada.</p>
+    <section class="overview">
+      <p><strong>{visao['semaforo']} {html.escape(visao['resumo'])}</strong></p>
+      <p class="hint">{html.escape(visao['lembrete'])}</p>
+      <details class="glossary"><summary>Não entendeu algum termo? Abra o glossário</summary><dl>{glossary_html}</dl></details>
+    </section>
     <div class="kpis">
-      <div class="kpi"><span>Total de Experimentos</span><strong>{total}</strong></div>
-      <div class="kpi"><span>Aprovadas (Paper)</span><strong style="color:#4ade80">{passed}</strong></div>
-      <div class="kpi"><span>Rejeitadas nos Gates</span><strong style="color:#f87171">{rejected}</strong></div>
+      <div class="kpi"><span>Testes com dados reais</span><strong>{total - n_demo}</strong></div>
+      <div class="kpi"><span>Testes de demonstração</span><strong>{n_demo}</strong></div>
+      <div class="kpi"><span>Aprovadas (podem ir para paper trading)</span><strong style="color:#4ade80">{passed}</strong></div>
+      <div class="kpi"><span>Reprovadas</span><strong style="color:#f87171">{rejected}</strong></div>
     </div>
     {"".join(cards_html) if cards_html else '<p class="sub">Nenhum experimento registrado ainda.</p>'}
   </div>

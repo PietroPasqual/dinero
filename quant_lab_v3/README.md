@@ -29,6 +29,21 @@ quant_lab_v3/
     └── mcp_server.py              # Servidor MCP completo para Claude Opus 5.5
 ```
 
+## Nunca fez isso antes? Comece aqui
+
+```bash
+python cli.py comecar          # tour de 1 minuto, offline, explicando tudo em português simples
+python cli.py glossario        # o que é drawdown, p-value, profit factor, Bonferroni... (ou: glossario drawdown)
+python cli.py resumo           # o que já foi testado e se algo foi aprovado
+```
+
+Todo resultado agora vem com um **semáforo** e uma explicação em português:
+- 🟢 passou em todos os testes → próximo passo é **paper trading** (dinheiro de mentira) por 2 semanas;
+- 🟡 passou, mas pode ser sorte entre muitas tentativas → não opere;
+- 🔴 reprovada → descarte.
+
+O laboratório **nunca envia ordens** e nenhum resultado libera dinheiro real sozinho. Use `--detalhes` para ver também os números técnicos. No dashboard (`python cli.py dashboard`), cada cartão explica os 4 Gates em linguagem simples, e há um glossário no topo.
+
 ## Como começar passo a passo
 
 ### 1. Instalar e validar integridade (Fase 1)
@@ -45,7 +60,7 @@ python cli.py batch --demo --is-perms 100 --wf-perms 50
 ```
 Abra `experiments/dashboard.html` no navegador. Depois teste em dados reais da Binance (sem API key):
 ```bash
-python cli.py gates --strategy ema_crossover --symbol BTCUSDT --interval 4h --days 730 --is-perms 500 --wf-perms 150
+python cli.py gates --strategy donchian_long_only_spot --symbol BTCBRL --days 730   # usa no mínimo 1000/150 permutações
 ```
 
 ### 3. Conectar ao Claude Opus 5.5 via MCP (Fase 2)

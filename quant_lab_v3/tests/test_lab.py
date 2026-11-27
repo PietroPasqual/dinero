@@ -21,6 +21,7 @@ from quant_lab.decision_gate import (
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.freqtrade_bridge import FreqtradeConfig, FreqtradeReadOnlyBridge
 from quant_lab.gates import permute_ohlc_bars, run_four_gates
+from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
 from quant_lab.journal import asset_key
 from quant_lab.paper_trader import PaperTrader, RiskLimits
 from quant_lab.strategies import STRATEGIES
@@ -162,6 +163,65 @@ class TestQuantLabV3(unittest.TestCase):
         self.assertEqual(asset_key("BTCBRL-SPOT"), "BTC")
         self.assertEqual(asset_key("SOLBRL-SPOT"), "SOL")
         self.assertNotEqual(asset_key("DEMO(BTCUSDT)"), "BTC")
+
+
+def _fake_report(**over) -> dict:
+    rep = {
+        "strategy": "x", "gate1_passed": True, "gate1_in_sample_pf": 1.4, "gate1_plateau_ratio_pct": 60.0,
+        "gate2_passed": True, "gate2_p_value": 0.002, "gate3_passed": True, "gate3_wf_pf": 1.3,
+        "gate3_min_trades": 30, "gate4_passed": True, "gate4_wf_p_value": 0.001, "overall_passed": True,
+        "gate3_wf_metrics": {"currency": "BRL", "closed_trades": 45, "total_return_pct": 18.0,
+                             "buy_and_hold_return_pct": 5.0, "max_drawdown_pct": -9.0},
+    }
+    rep.update(over)
+    return rep
+
+
+class TestExplicacoesIniciante(unittest.TestCase):
+    def test_semaforo_verde_so_quando_passa_em_tudo_inclusive_bonferroni(self) -> None:
+        ok = explain_gates(_fake_report(), bonferroni_alpha=0.01, tests_on_symbol=5)
+        self.assertEqual(ok["semaforo"], "🟢")
+        self.assertIn("paper trading", ok["proximo_passo"])
+        self.assertEqual(ok["moeda"], "R$")
+
+        sorte = explain_gates(_fake_report(gate4_wf_p_value=0.03), bonferroni_alpha=0.01, tests_on_symbol=5)
+        self.assertEqual(sorte["semaforo"], "🟡")
+        self.assertIn("Não opere", sorte["proximo_passo"])
+
+    def test_reprovada_aponta_primeiro_gate_e_avisa_poucos_trades(self) -> None:
+        wf = {"currency": "BRL", "closed_trades": 2, "total_return_pct": 8.6, "buy_and_hold_return_pct": -12.0,
+              "max_drawdown_pct": -1.4}
+        r = explain_gates(_fake_report(gate2_passed=False, gate2_p_value=0.37, gate3_passed=False,
+                                       overall_passed=False, gate3_wf_metrics=wf))
+        self.assertEqual(r["semaforo"], "🔴")
+        self.assertIn("Gate 2", r["resumo"])
+        self.assertTrue(any("2 operações" in a for a in r["atencao"]))
+
+    def test_nunca_libera_dinheiro_real(self) -> None:
+        self.assertFalse(explain_gates(_fake_report(), 0.05, 1)["pode_operar_dinheiro_real"])
+        m = {"currency": "BRL", "total_return_pct": 50.0, "buy_and_hold_return_pct": 10.0, "max_drawdown_pct": -5.0,
+             "total_fees_pct": 1.0, "closed_trades": 40, "final_capital": 1500.0}
+        bt = explain_backtest(m)
+        self.assertFalse(bt["pode_operar_dinheiro_real"])
+        self.assertNotEqual(bt["semaforo"], "🟢")  # backtest simples nunca é verde
+        self.assertIn("4 Gates", bt["proximo_passo"])
+
+    def test_teste_antigo_sem_regra_de_trades_nao_contradiz(self) -> None:
+        legacy = _fake_report(gate3_wf_metrics={"closed_trades": 21, "total_return_pct": 45.9, "max_drawdown_pct": -20.0})
+        legacy.pop("gate3_min_trades")
+        g3 = explain_gates(legacy)["gates"][2]["explicacao"]
+        self.assertIn("antes dessa regra", g3)
+
+    def test_glossario_e_resumo_do_journal(self) -> None:
+        self.assertIn("p_value", glossario("p-value"))
+        self.assertIn("plato", glossario("platô"))
+        self.assertIn("nao_encontrado", glossario("xyz"))
+        rows = [{"symbol": "BTCBRL-SPOT", "report": {"overall_passed": False, "strategy": "a"}},
+                {"symbol": "DEMO(BTCUSDT)", "report": {"overall_passed": True, "strategy": "b"}}]
+        j = explain_journal(rows)
+        self.assertEqual(j["semaforo"], "🔴")  # demo aprovado não conta
+        self.assertEqual(j["testes_reais"], 1)
+        self.assertEqual(j["por_ativo"][0]["proximo_teste_precisa_p_menor_que"], 0.025)
 
 
 if __name__ == "__main__":
