@@ -1,4 +1,4 @@
-"""Validação em 4 Gates com Permutação OHLC real (intrabar + gaps separados)."""
+"""Validação em 4 Gates com Permutação OHLC real, suporte a embargo no Walk-Forward e detector de edge decay."""
 
 from __future__ import annotations
 
@@ -45,7 +45,6 @@ def permute_ohlc_bars(
     l = ohlc["low"][start_idx:]
     c = ohlc["close"][start_idx:]
 
-    # Movimentos relativos a partir da barra 1 do trecho permutado
     gaps = np.log(o[1:] / c[:-1])
     rel_h = np.log(h[1:] / o[1:])
     rel_l = np.log(l[1:] / o[1:])
@@ -102,36 +101,56 @@ def optimize_on_slice(
     return best_params, best_score, results
 
 
+def detect_oos_decay(equity_curve: np.ndarray, decay_ratio: float = 0.5) -> tuple[float, float, bool]:
+    """Compara o retorno da 1a metade com a 2a metade do OOS para sinalizar decaimento de edge."""
+    if len(equity_curve) < 4:
+        return 0.0, 0.0, False
+    mid = len(equity_curve) // 2
+    eq_start = float(equity_curve[0])
+    eq_mid = float(equity_curve[mid])
+    eq_end = float(equity_curve[-1])
+    first_half = ((eq_mid / eq_start) - 1.0) * 100.0 if eq_start > 0 else 0.0
+    second_half = ((eq_end / eq_mid) - 1.0) * 100.0 if eq_mid > 0 else 0.0
+    # Decaimento: 2a metade perdeu dinheiro ou rendeu menos de 50% da 1a metade positiva
+    decayed = second_half <= 0.0 or (first_half > 0.0 and second_half < first_half * decay_ratio)
+    return round(first_half, 2), round(second_half, 2), bool(decayed)
+
+
 def run_walk_forward(
     ohlc: dict[str, np.ndarray],
     strategy: StrategySpec,
     config: BacktestConfig,
     train_bars: int,
     test_bars: int,
+    embargo_bars: int = 0,
 ) -> tuple[np.ndarray, float]:
-    """Executa walk-forward: otimiza em train_bars e aplica nos próximos test_bars."""
+    """Executa walk-forward com embargo opcional entre o fim do treino e o início do teste OOS."""
     n = len(ohlc["close"])
-    if train_bars + test_bars > n:
+    if embargo_bars < 0:
+        raise ValueError("embargo_bars deve ser >= 0.")
+    if train_bars + embargo_bars + test_bars > n:
         raise ValueError(
-            f"Série curta demais ({n} barras) para train_bars={train_bars} + test_bars={test_bars}."
+            f"Série curta demais ({n} barras) para train_bars={train_bars} + embargo={embargo_bars} + test_bars={test_bars}."
         )
 
     oos_positions = np.zeros(n, dtype=float)
-    cursor = train_bars
+    oos_start = train_bars + embargo_bars
+    cursor = oos_start
     while cursor < n:
-        train_slice = slice_ohlc(ohlc, cursor - train_bars, cursor)
+        train_end = cursor - embargo_bars
+        train_slice = slice_ohlc(ohlc, train_end - train_bars, train_end)
         best_params, _, _ = optimize_on_slice(train_slice, strategy, config)
 
         end_test = min(cursor + test_bars, n)
-        context_start = max(0, cursor - train_bars)
+        context_start = max(0, train_end - train_bars)
         ctx_slice = slice_ohlc(ohlc, context_start, end_test)
         full_pos = strategy.signal_fn(ctx_slice, **best_params)
         oos_positions[cursor:end_test] = full_pos[cursor - context_start :]
         cursor = end_test
 
-    oos_close = ohlc["close"][train_bars:]
-    oos_pos = oos_positions[train_bars:]
-    pf = fast_profit_factor(oos_close, oos_pos, config, ohlc["high"][train_bars:], ohlc["low"][train_bars:])
+    oos_close = ohlc["close"][oos_start:]
+    oos_pos = oos_positions[oos_start:]
+    pf = fast_profit_factor(oos_close, oos_pos, config, ohlc["high"][oos_start:], ohlc["low"][oos_start:])
     return oos_positions, pf
 
 
@@ -160,6 +179,10 @@ class FourGateReport:
     gate4_passed: bool
     overall_passed: bool
     verdict: str
+    gate3_embargo_bars: int = 0
+    gate3_first_half_return_pct: float = 0.0
+    gate3_second_half_return_pct: float = 0.0
+    gate3_edge_decay_warning: bool = False
 
     def to_dict(self, compact: bool = False) -> dict:
         d = asdict(self)
@@ -182,6 +205,7 @@ def run_four_gates(
     test_bars: int = 180,
     seed: int = 42,
     min_oos_trades: int = 30,
+    embargo_bars: int = 0,
 ) -> FourGateReport:
     """Executa os 4 Gates em ordem usando permutação OHLC completa."""
     rng = np.random.default_rng(seed)
@@ -206,13 +230,16 @@ def run_four_gates(
     gate2_p = (beats_is + 1) / (is_perms + 1)
     gate2_passed = gate2_p < G2_ALPHA
 
-    # Gate 3: Walk-Forward
-    oos_positions, wf_pf = run_walk_forward(ohlc, strategy, config, train_bars, test_bars)
-    wf_metrics, eq_curve, dd_curve = run_backtest_from_positions(
-        ohlc["close"][train_bars:], oos_positions[train_bars:], config, return_series=True,
-        high=ohlc["high"][train_bars:], low=ohlc["low"][train_bars:],
+    # Gate 3: Walk-Forward (com embargo opcional e checagem de decaimento de edge)
+    oos_start = train_bars + embargo_bars
+    oos_positions, wf_pf = run_walk_forward(
+        ohlc, strategy, config, train_bars, test_bars, embargo_bars=embargo_bars
     )
-    # Mínimo de trades fora da amostra: com poucos trades o PF é ruído (ex.: 4 trades passavam em série aleatória).
+    wf_metrics, eq_curve, dd_curve = run_backtest_from_positions(
+        ohlc["close"][oos_start:], oos_positions[oos_start:], config, return_series=True,
+        high=ohlc["high"][oos_start:], low=ohlc["low"][oos_start:],
+    )
+    first_h, second_h, edge_decay = detect_oos_decay(eq_curve)
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades
     gate3_passed = wf_pf >= G3_MIN_PF and wf_metrics.total_return_pct > 0 and gate3_enough_trades
 
@@ -221,7 +248,9 @@ def run_four_gates(
     beats_wf = 0
     for _ in range(wf_perms):
         perm_full = permute_ohlc_bars(ohlc, rng, start_idx=train_bars)
-        _, perm_wf_pf = run_walk_forward(perm_full, strategy, config, train_bars, test_bars)
+        _, perm_wf_pf = run_walk_forward(
+            perm_full, strategy, config, train_bars, test_bars, embargo_bars=embargo_bars
+        )
         wf_perm_scores.append(round(perm_wf_pf, 4))
         if perm_wf_pf >= wf_pf:
             beats_wf += 1
@@ -269,4 +298,8 @@ def run_four_gates(
         gate4_passed=gate4_passed,
         overall_passed=overall,
         verdict=verdict,
+        gate3_embargo_bars=embargo_bars,
+        gate3_first_half_return_pct=first_h,
+        gate3_second_half_return_pct=second_h,
+        gate3_edge_decay_warning=edge_decay,
     )
