@@ -1,0 +1,118 @@
+name: Dinero Spot BRL (Pesquisa & Testes)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Modo de execução"
+        required: true
+        default: "gates"
+        type: choice
+        options:
+          - gates
+          - batch
+          - backtest
+      symbol:
+        description: "Par Spot BRL (ex: BTCBRL, ETHBRL, SOLBRL)"
+        required: true
+        default: "BTCBRL"
+        type: string
+      strategy:
+        description: "Estratégia (usada em gates/backtest)"
+        required: true
+        default: "ema_regime_long_only_spot"
+        type: choice
+        options:
+          - donchian_long_only_spot
+          - ema_regime_long_only_spot
+          - rsi_pullback_uptrend_spot
+      interval:
+        description: "Timeframe"
+        required: true
+        default: "4h"
+        type: choice
+        options:
+          - 1h
+          - 4h
+          - 1d
+      days:
+        description: "Dias de histórico"
+        required: true
+        default: "730"
+        type: string
+      is_perms:
+        description: "Permutações Gate 2 (recomendado: 1000 em dados reais)"
+        required: true
+        default: "1000"
+        type: string
+      wf_perms:
+        description: "Permutações Gate 4 (recomendado: 150)"
+        required: true
+        default: "150"
+        type: string
+  schedule:
+    # Roda todo dia às 08:00 (Horário de Brasília / 11:00 UTC)
+    - cron: "0 11 * * *"
+
+jobs:
+  quant-lab:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: quant_lab_v3
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: quant_lab_v3/requirements.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Rodar testes automatizados
+        run: python -m unittest discover -s tests -v
+
+      - name: Executar Quant Lab (Spot BRL)
+        id: run_lab
+        env:
+          MODE: ${{ github.event.inputs.mode || 'batch' }}
+          SYMBOL: ${{ github.event.inputs.symbol || 'BTCBRL' }}
+          STRATEGY: ${{ github.event.inputs.strategy || 'ema_regime_long_only_spot' }}
+          INTERVAL: ${{ github.event.inputs.interval || '4h' }}
+          DAYS: ${{ github.event.inputs.days || '730' }}
+          IS_PERMS: ${{ github.event.inputs.is_perms || '1000' }}
+          WF_PERMS: ${{ github.event.inputs.wf_perms || '150' }}
+        run: |
+          if [ "$MODE" = "batch" ]; then
+            python cli.py batch --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" | tee run_output.txt
+          elif [ "$MODE" = "backtest" ]; then
+            python cli.py backtest --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" | tee run_output.txt
+          else
+            python cli.py gates --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" | tee run_output.txt
+          fi
+
+      - name: Publicar resumo legível no celular (Job Summary)
+        run: |
+          {
+            echo "## Dinero Spot BRL — Resultado da Rodada"
+            echo ""
+            echo '```text'
+            tail -n 120 run_output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Salvar Dashboard HTML e Journal como Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dinero-report-${{ github.run_number }}
+          path: |
+            quant_lab_v3/experiments/dashboard.html
+            quant_lab_v3/experiments/journal.jsonl
+          if-no-files-found: ignore

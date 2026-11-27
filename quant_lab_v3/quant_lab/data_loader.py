@@ -1,4 +1,4 @@
-"""Carregamento de candles com cache local, registro de ativos da Binance e gerador offline."""
+"""Carregamento de candles com cache local, auditoria de gaps, registro de ativos da Binance e gerador offline."""
 
 from __future__ import annotations
 
@@ -32,6 +32,31 @@ INTERVAL_HOURS = {
     "4h": 4.0,
     "1d": 24.0,
 }
+
+
+def inspect_candle_gaps(df: pd.DataFrame, interval: str = "4h") -> dict:
+    """Audita integridade temporal dos candles: gaps silenciosos, duplicatas e idade do último candle."""
+    if df.empty or "timestamp" not in df.columns:
+        return {"total_bars": 0, "gap_count": 0, "missing_bars_est": 0, "has_duplicates": False, "stale_hours": None}
+
+    ts = pd.to_datetime(df["timestamp"], utc=True)
+    has_duplicates = bool(ts.duplicated().any())
+    ts_sorted = ts.sort_values()
+    expected = pd.Timedelta(milliseconds=INTERVAL_TO_MS.get(interval, INTERVAL_TO_MS["4h"]))
+    diffs = ts_sorted.diff().dropna()
+    gap_mask = diffs > expected
+    gap_count = int(gap_mask.sum())
+    missing_bars = int(sum(max(int(round(d / expected)) - 1, 0) for d in diffs[gap_mask])) if gap_count else 0
+    now_utc = pd.Timestamp.now(tz="UTC")
+    stale_hours = round(max((now_utc - ts_sorted.iloc[-1]).total_seconds() / 3600.0, 0.0), 2)
+
+    return {
+        "total_bars": int(len(df)),
+        "gap_count": gap_count,
+        "missing_bars_est": missing_bars,
+        "has_duplicates": has_duplicates,
+        "stale_hours": stale_hours,
+    }
 
 
 def fetch_binance_registry(
