@@ -111,6 +111,10 @@ def explain_backtest(metrics: dict, initial_capital: float = 1000.0) -> dict:
         semaforo = VERMELHO
         resumo = "Perdeu dinheiro e foi pior do que só segurar a moeda."
 
+    if metrics.get("liquidated"):
+        semaforo = VERMELHO
+        resumo = "A conta foi LIQUIDADA: com essa alavancagem, um movimento contra a posição zerou o saldo."
+
     return {
         "semaforo": semaforo,
         "resumo": resumo,
@@ -186,6 +190,8 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
     ]
 
     atencao: list[str] = []
+    if wf.get("liquidated"):
+        atencao.append("A conta foi LIQUIDADA no trecho novo: essa alavancagem zerou o saldo.")
     if trades < min_trades and pf3 >= G3_MIN_PF:
         atencao.append(f"O lucro fora da amostra parece bom, mas veio de só {trades} operações. "
                        "Com tão poucas, qualquer número é sorte.")

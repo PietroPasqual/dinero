@@ -75,6 +75,20 @@ def _try_remote_jev(question: str, state: dict, choices: tuple[str, ...]) -> Dec
     )
 
 
+def _stricter(local: DecisionResult, question: str, state: dict) -> DecisionResult:
+    """Consulta o backend remoto, que só pode manter ou endurecer a decisão local.
+
+    `local.allowed_choices` precisa estar ordenado da escolha mais permissiva para a mais rígida.
+    """
+    choices = local.allowed_choices
+    if local.decision == choices[-1]:
+        return local
+    remote = _try_remote_jev(question, state, choices)
+    if remote and choices.index(remote.decision) >= choices.index(local.decision):
+        return remote
+    return local
+
+
 def route_task(
     objective: str,
     completed_work: list[str],
@@ -90,7 +104,8 @@ def route_task(
     if not menu:
         menu = ("human_review",)
 
-    remote = _try_remote_jev(
+    # Com bloqueios ativos a regra local decide sozinha.
+    remote = None if blockers else _try_remote_jev(
         "Which seat should own the next step?",
         {
             "objective": objective,
@@ -137,11 +152,21 @@ def check_signal(
         "evidence_items": evidence_items,
         "known_conflicts": known_conflicts,
     }
-    remote = _try_remote_jev("Should this trading signal be accepted?", state, choices)
-    if remote:
-        return remote
+    local = _check_signal_local(pair, whitelist, passed_four_gates, evidence_items, known_conflicts, choices)
+    return _stricter(local, "Should this trading signal be accepted?", state)
 
-    if whitelist and pair not in whitelist:
+
+def _check_signal_local(
+    pair: str,
+    whitelist: list[str],
+    passed_four_gates: bool,
+    evidence_items: list[str],
+    known_conflicts: list[str],
+    choices: tuple[str, ...],
+) -> DecisionResult:
+    if not whitelist:
+        return DecisionResult("reject", 0.99, "local_rules", "Nenhuma whitelist informada: nenhum par está autorizado.", choices)
+    if pair not in whitelist:
         return DecisionResult("reject", 0.99, "local_rules", f"Par '{pair}' fora da whitelist autorizada.", choices)
     if not passed_four_gates:
         return DecisionResult("reject", 0.98, "local_rules", "Estratégia não aprovada nos 4 Gates estatísticos.", choices)
@@ -172,10 +197,18 @@ def review_trade(
         "actual_fills": actual_fills,
         "tolerance_pct": tolerance_pct,
     }
-    remote = _try_remote_jev("Did the trade close as planned based on actual fills?", state, choices)
-    if remote:
-        return remote
+    local = _review_trade_local(planned_entry, planned_stop, planned_target, actual_fills, tolerance_pct, choices)
+    return _stricter(local, "Did the trade close as planned based on actual fills?", state)
 
+
+def _review_trade_local(
+    planned_entry: float,
+    planned_stop: float,
+    planned_target: float,
+    actual_fills: list[dict],
+    tolerance_pct: float,
+    choices: tuple[str, ...],
+) -> DecisionResult:
     if not actual_fills:
         return DecisionResult("verify_more", 0.97, "local_rules", "Nenhum fill comprovado recebido do bot (sem fill, sem done).", choices)
 

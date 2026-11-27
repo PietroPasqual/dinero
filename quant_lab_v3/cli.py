@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
+import urllib.error
+from pathlib import Path
 
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
 from quant_lab.gates import run_four_gates
-from quant_lab.journal import load_experiments, log_experiment
+from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
 from quant_lab.strategies import STRATEGIES, get_strategy
 
 
@@ -56,7 +60,7 @@ Próximos passos, em ordem (cada um explica o resultado em português):
   2. python cli.py gates --demo --is-perms 100 --wf-perms 50
                                               → os 4 testes completos, ainda com dados de mentira
   3. python cli.py gates --symbol BTCBRL --days 730
-                                              → os 4 testes com preços reais do Bitcoin em Reais (2-4 min).
+                                              → os 4 testes com preços reais do Bitcoin em Reais (vários minutos).
                                                 Atenção: cada teste real conta no orçamento do ativo (ver 'resumo').
   4. python cli.py dashboard                  → abre um painel visual em experiments/dashboard.html
   5. python cli.py resumo                     → o que já foi testado e se algo foi aprovado
@@ -101,7 +105,30 @@ def main() -> None:
     parser.add_argument("--demo", action="store_true", help="Usa série sintética offline")
     parser.add_argument("--demo-trend", action="store_true", help="Injeta tendência sintética no modo --demo")
     args = parser.parse_args()
+    if args.days < 1:
+        parser.error("--days precisa ser pelo menos 1.")
+    if args.capital <= 0:
+        parser.error("--capital precisa ser maior que zero.")
+    if not 0 < args.leverage <= 125:
+        parser.error("--leverage precisa estar entre 0 (exclusivo) e 125.")
+    if args.is_perms < 1 or args.wf_perms < 1:
+        parser.error("--is-perms e --wf-perms precisam ser pelo menos 1.")
 
+    # Journal, dashboard e cache sempre na pasta do projeto: rodar de outra pasta zeraria o histórico.
+    os.chdir(Path(__file__).resolve().parent)
+
+    try:
+        _executar(args)
+    except urllib.error.HTTPError as exc:
+        dica = " Confira o nome do par (--symbol) e o --market." if exc.code == 400 else ""
+        sys.exit(f"Erro: a Binance recusou o pedido (HTTP {exc.code}).{dica}")
+    except urllib.error.URLError as exc:
+        sys.exit(f"Erro: não consegui acessar a Binance ({exc.reason}). Confira a internet.")
+    except (ValueError, RuntimeError) as exc:
+        sys.exit(f"Erro: {exc}")
+
+
+def _executar(args: argparse.Namespace) -> None:
     is_spot = args.market in ("spot", "spot_brl")
     api_market = "spot" if is_spot else "futures"
     default_quote = "BRL" if args.market == "spot_brl" else "USDT"
@@ -160,7 +187,7 @@ def main() -> None:
     if args.command == "backtest":
         spec = get_strategy(args.strategy)
         pos = spec.signal_fn(ohlc, **spec.default_params)
-        metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
+        metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"])
         print(f"\n=== {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
         _print_explicacao(explain_backtest(metrics.to_dict(), cfg.initial_capital))
         if args.detalhes:
@@ -183,12 +210,19 @@ def main() -> None:
 
     for spec in targets:
         print(f"\n=== 4 GATES | {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
+        spec_wf_perms = wf_perms
+        if not args.demo:
+            # Recalculado a cada estratégia: no batch, cada teste aperta a régua do próximo.
+            spec_wf_perms = max(wf_perms, min_wf_perms_for_next_test(source_label, floor=MIN_WF_PERMS_REAL))
+            if spec_wf_perms > wf_perms:
+                print(f"Este ativo já tem vários testes: Gate 4 com {spec_wf_perms} permutações "
+                      "para a régua continuar alcançável (demora mais).")
         report = run_four_gates(
             ohlc=ohlc,
             strategy=spec,
             config=cfg,
             is_perms=is_perms,
-            wf_perms=wf_perms,
+            wf_perms=spec_wf_perms,
         )
         entry = log_experiment(source_label, args.interval, report)
         summary = report.to_dict(compact=True)
