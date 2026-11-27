@@ -6,15 +6,13 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
+import pandas as pd
 
 
 def _ema(values: np.ndarray, period: int) -> np.ndarray:
-    alpha = 2.0 / (period + 1.0)
-    out = np.empty_like(values, dtype=float)
-    out[0] = values[0]
-    for i in range(1, len(values)):
-        out[i] = alpha * values[i] + (1.0 - alpha) * out[i - 1]
-    return out
+    if len(values) == 0:
+        return values.astype(float)
+    return pd.Series(values, dtype=float).ewm(span=period, adjust=False).mean().to_numpy()
 
 
 def _rsi(close: np.ndarray, period: int) -> np.ndarray:
@@ -26,25 +24,31 @@ def _rsi(close: np.ndarray, period: int) -> np.ndarray:
     gains = np.where(delta > 0, delta, 0.0)
     losses = np.where(delta < 0, -delta, 0.0)
 
-    avg_gain = float(np.mean(gains[:period]))
-    avg_loss = float(np.mean(losses[:period]))
-    rs = avg_gain / avg_loss if avg_loss > 1e-12 else 100.0
-    out[period] = 100.0 - (100.0 / (1.0 + rs))
-
-    for i in range(period + 1, n):
-        avg_gain = (avg_gain * (period - 1) + gains[i - 1]) / period
-        avg_loss = (avg_loss * (period - 1) + losses[i - 1]) / period
-        rs = avg_gain / avg_loss if avg_loss > 1e-12 else 100.0
-        out[i] = 100.0 - (100.0 / (1.0 + rs))
+    tail_g = np.empty(n - period, dtype=float)
+    tail_l = np.empty(n - period, dtype=float)
+    tail_g[0] = float(np.mean(gains[:period]))
+    tail_l[0] = float(np.mean(losses[:period]))
+    if n > period + 1:
+        tail_g[1:] = gains[period:]
+        tail_l[1:] = losses[period:]
+    avg_g = pd.Series(tail_g).ewm(alpha=1.0 / period, adjust=False).mean().to_numpy()
+    avg_l = pd.Series(tail_l).ewm(alpha=1.0 / period, adjust=False).mean().to_numpy()
+    rs = np.where(avg_l > 1e-12, avg_g / np.maximum(avg_l, 1e-12), 100.0)
+    out[period:] = 100.0 - (100.0 / (1.0 + rs))
     return out
 
 
 def _atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int) -> np.ndarray:
     n = len(close)
+    if n == 0:
+        return np.empty(0, dtype=float)
     tr = np.empty(n, dtype=float)
     tr[0] = high[0] - low[0]
-    for i in range(1, n):
-        tr[i] = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
+    if n > 1:
+        tr[1:] = np.maximum(
+            high[1:] - low[1:],
+            np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1])),
+        )
     return _ema(tr, period)
 
 
@@ -54,12 +58,61 @@ def _efficiency_ratio(close: np.ndarray, period: int) -> np.ndarray:
     er = np.zeros(n, dtype=float)
     if period < 2 or period >= n:
         return er
-    abs_diff = np.abs(np.diff(close))
-    for i in range(period, n):
-        direction = abs(close[i] - close[i - period])
-        volatility = float(np.sum(abs_diff[i - period : i]))
-        er[i] = direction / volatility if volatility > 1e-12 else 0.0
+    direction = np.abs(close[period:] - close[:-period])
+    cs = np.empty(n, dtype=float)
+    cs[0] = 0.0
+    cs[1:] = np.cumsum(np.abs(np.diff(close)))
+    vol = cs[period:] - cs[:-period]
+    er[period:] = np.where(vol > 1e-12, direction / vol, 0.0)
     return er
+
+
+def _rolling_std(values: np.ndarray, period: int) -> np.ndarray:
+    """Desvio-padrão móvel estritamente causal (usa apenas values[i - period + 1 : i + 1])."""
+    n = len(values)
+    out = np.zeros(n, dtype=float)
+    if period < 2 or period > n:
+        return out
+    windows = np.lib.stride_tricks.sliding_window_view(values, window_shape=period)
+    out[period - 1 :] = np.std(windows, axis=1)
+    return out
+
+
+def _prev_rolling_max(values: np.ndarray, lookback: int) -> np.ndarray:
+    """Máxima causal das `lookback` barras estritamente anteriores: max(values[i - lookback : i])."""
+    n = len(values)
+    out = np.full(n, np.inf, dtype=float)
+    if lookback < 1 or lookback >= n:
+        return out
+    windows = np.lib.stride_tricks.sliding_window_view(values[:-1], window_shape=lookback)
+    out[lookback:] = np.max(windows, axis=1)
+    return out
+
+
+def _prev_rolling_min(values: np.ndarray, lookback: int) -> np.ndarray:
+    """Mínima causal das `lookback` barras estritamente anteriores: min(values[i - lookback : i])."""
+    n = len(values)
+    out = np.full(n, -np.inf, dtype=float)
+    if lookback < 1 or lookback >= n:
+        return out
+    windows = np.lib.stride_tricks.sliding_window_view(values[:-1], window_shape=lookback)
+    out[lookback:] = np.min(windows, axis=1)
+    return out
+
+
+def _latch_long_only(enter_mask: np.ndarray, exit_mask: np.ndarray, warmup: int) -> np.ndarray:
+    """Máquina de estados Long-Only (0/+1) vetorizada para sinais de entrada/saída mutuamente exclusivos."""
+    n = len(enter_mask)
+    pos = np.zeros(n, dtype=float)
+    if warmup >= n:
+        return pos
+    ev = np.zeros(n, dtype=np.int8)
+    ev[warmup:] = np.where(exit_mask[warmup:], -1, np.where(enter_mask[warmup:], 1, 0))
+    idx = np.where(ev != 0, np.arange(n), 0)
+    np.maximum.accumulate(idx, out=idx)
+    active = ev[idx]
+    pos[warmup:] = np.where(active[warmup:] == 1, 1.0, 0.0)
+    return pos
 
 
 def ema_crossover_positions(ohlc: dict[str, np.ndarray], fast: int = 20, slow: int = 50) -> np.ndarray:
@@ -84,13 +137,15 @@ def donchian_breakout_positions(ohlc: dict[str, np.ndarray], lookback: int = 20)
     if lookback < 2 or lookback >= n:
         return pos
 
-    current = 0.0
-    for i in range(lookback, n):
-        if close[i] > np.max(high[i - lookback : i]):
-            current = 1.0
-        elif close[i] < np.min(low[i - lookback : i]):
-            current = -1.0
-        pos[i] = current
+    hi_max = _prev_rolling_max(high, lookback)
+    lo_min = _prev_rolling_min(low, lookback)
+    ev = np.zeros(n, dtype=np.int8)
+    ev[lookback:] = np.where(
+        close[lookback:] > hi_max[lookback:], 1, np.where(close[lookback:] < lo_min[lookback:], -1, 0)
+    )
+    idx = np.where(ev != 0, np.arange(n), 0)
+    np.maximum.accumulate(idx, out=idx)
+    pos[lookback:] = ev[idx[lookback:]].astype(float)
     return pos
 
 
@@ -129,17 +184,21 @@ def volatility_breakout_positions(
     close = ohlc["close"]
     high = ohlc["high"]
     low = ohlc["low"]
-    mid = _ema(close, ema_period)
-    atr = _atr(high, low, close, ema_period)
     n = len(close)
     pos = np.zeros(n, dtype=float)
-    current = 0.0
-    for i in range(ema_period, n):
-        if close[i] > mid[i] + atr_mult * atr[i]:
-            current = 1.0
-        elif close[i] < mid[i] - atr_mult * atr[i]:
-            current = -1.0
-        pos[i] = current
+    if ema_period >= n:
+        return pos
+    mid = _ema(close, ema_period)
+    atr = _atr(high, low, close, ema_period)
+    ev = np.zeros(n, dtype=np.int8)
+    upper = mid + atr_mult * atr
+    lower = mid - atr_mult * atr
+    ev[ema_period:] = np.where(
+        close[ema_period:] > upper[ema_period:], 1, np.where(close[ema_period:] < lower[ema_period:], -1, 0)
+    )
+    idx = np.where(ev != 0, np.arange(n), 0)
+    np.maximum.accumulate(idx, out=idx)
+    pos[ema_period:] = ev[idx[ema_period:]].astype(float)
     return pos
 
 
@@ -160,16 +219,20 @@ def donchian_trend_filter_positions(
         return pos
 
     macro = _ema(close, trend_ema)
+    hi_max = _prev_rolling_max(high, lookback)
+    lo_min = _prev_rolling_min(low, lookback)
+    hi_exit = _prev_rolling_max(high, exit_lb)
+    lo_exit = _prev_rolling_min(low, exit_lb)
     current = 0.0
     for i in range(warmup, n):
         if current == 0.0:
-            if close[i] > macro[i] and close[i] > np.max(high[i - lookback : i]):
+            if close[i] > macro[i] and close[i] > hi_max[i]:
                 current = 1.0
-            elif close[i] < macro[i] and close[i] < np.min(low[i - lookback : i]):
+            elif close[i] < macro[i] and close[i] < lo_min[i]:
                 current = -1.0
-        elif current == 1.0 and close[i] < np.min(low[i - exit_lb : i]):
+        elif current == 1.0 and close[i] < lo_exit[i]:
             current = 0.0
-        elif current == -1.0 and close[i] > np.max(high[i - exit_lb : i]):
+        elif current == -1.0 and close[i] > hi_exit[i]:
             current = 0.0
         pos[i] = current
     return pos
@@ -185,22 +248,17 @@ def donchian_long_only_spot_positions(
     low = ohlc["low"]
     close = ohlc["close"]
     n = len(close)
-    pos = np.zeros(n, dtype=float)
     exit_lb = max(lookback // 2, 4)
     warmup = max(lookback, trend_ema)
     if warmup >= n:
-        return pos
+        return np.zeros(n, dtype=float)
 
     macro = _ema(close, trend_ema)
-    current = 0.0
-    for i in range(warmup, n):
-        if current == 0.0:
-            if close[i] > macro[i] and close[i] > np.max(high[i - lookback : i]):
-                current = 1.0
-        elif close[i] < np.min(low[i - exit_lb : i]):
-            current = 0.0
-        pos[i] = current
-    return pos
+    hi_max = _prev_rolling_max(high, lookback)
+    lo_min = _prev_rolling_min(low, exit_lb)
+    enter = (close > macro) & (close > hi_max)
+    exit_ = close < lo_min
+    return _latch_long_only(enter, exit_, warmup)
 
 
 def ema_regime_long_only_spot_positions(
@@ -213,25 +271,17 @@ def ema_regime_long_only_spot_positions(
     """Spot Long-Only (0 ou +1): compra somente em tendência de alta limpa (EMA rápida > lenta + ER)."""
     close = ohlc["close"]
     n = len(close)
-    pos = np.zeros(n, dtype=float)
     warmup = max(slow, er_period)
     if fast >= slow or warmup >= n:
-        return pos
+        return np.zeros(n, dtype=float)
 
     ema_fast = _ema(close, fast)
     ema_slow = _ema(close, slow)
     er = _efficiency_ratio(close, er_period)
 
-    current = 0.0
-    for i in range(warmup, n):
-        if current == 0.0:
-            if ema_fast[i] > ema_slow[i] and er[i] >= er_thresh:
-                current = 1.0
-        else:
-            if ema_fast[i] < ema_slow[i] or er[i] < er_thresh * 0.5:
-                current = 0.0
-        pos[i] = current
-    return pos
+    enter = (ema_fast > ema_slow) & (er >= er_thresh)
+    exit_ = (ema_fast < ema_slow) | (er < er_thresh * 0.5)
+    return _latch_long_only(enter, exit_, warmup)
 
 
 def rsi_pullback_uptrend_spot_positions(
@@ -244,22 +294,150 @@ def rsi_pullback_uptrend_spot_positions(
     """Spot Long-Only (0 ou +1): compra pullback de RSI somente quando preço está acima da EMA macro."""
     close = ohlc["close"]
     n = len(close)
-    pos = np.zeros(n, dtype=float)
     warmup = max(rsi_period, trend_ema)
     if warmup >= n:
-        return pos
+        return np.zeros(n, dtype=float)
 
     rsi = _rsi(close, rsi_period)
     macro = _ema(close, trend_ema)
 
+    enter = (close > macro) & (rsi <= entry_rsi)
+    exit_ = (rsi >= exit_rsi) | (close < macro * 0.97)
+    return _latch_long_only(enter, exit_, warmup)
+
+
+def keltner_squeeze_long_only_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    ema_period: int = 18,
+    atr_mult: float = 1.1,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra rompimento Keltner/ATR com EMA inclinada para cima; sai abaixo da EMA."""
+    close = ohlc["close"]
+    high = ohlc["high"]
+    low = ohlc["low"]
+    n = len(close)
+    warmup = max(ema_period, 2)
+    if warmup >= n:
+        return np.zeros(n, dtype=float)
+
+    mid = _ema(close, ema_period)
+    atr = _atr(high, low, close, ema_period)
+    slope_up = np.zeros(n, dtype=bool)
+    slope_up[1:] = mid[1:] > mid[:-1]
+
+    enter = (close > mid + atr_mult * atr) & slope_up
+    exit_ = close < mid
+    return _latch_long_only(enter, exit_, warmup)
+
+
+def dual_momentum_vol_filter_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    mom_bars: int = 18,
+    fast_ema: int = 20,
+    vol_mult: float = 1.25,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): momentum positivo + close > EMA rápida sem spike extremo de ATR/close."""
+    close = ohlc["close"]
+    high = ohlc["high"]
+    low = ohlc["low"]
+    n = len(close)
+    vol_window = 60
+    warmup = max(mom_bars, fast_ema, vol_window)
+    if mom_bars < 1 or warmup >= n:
+        return np.zeros(n, dtype=float)
+
+    ema_fast = _ema(close, fast_ema)
+    atr = _atr(high, low, close, 14)
+    rel_vol = atr / np.maximum(close, 1e-12)
+    vol_base = _ema(rel_vol, vol_window)
+
+    mom_up = np.zeros(n, dtype=bool)
+    mom_down = np.zeros(n, dtype=bool)
+    mom_up[mom_bars:] = close[mom_bars:] > close[:-mom_bars]
+    mom_down[mom_bars:] = close[mom_bars:] < close[:-mom_bars]
+
+    enter = mom_up & (close > ema_fast) & (rel_vol <= vol_mult * vol_base)
+    exit_ = (close < ema_fast) | mom_down
+    return _latch_long_only(enter, exit_, warmup)
+
+
+def bollinger_mean_rev_uptrend_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    bb_period: int = 12,
+    std_mult: float = 1.5,
+    macro_ema: int = 80,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra abaixo da banda inferior sem colapso macro; realiza lucro na EMA central."""
+    close = ohlc["close"]
+    n = len(close)
+    warmup = max(bb_period, macro_ema, 4)
+    if bb_period < 2 or warmup >= n:
+        return np.zeros(n, dtype=float)
+
+    mid = _ema(close, bb_period)
+    std = _rolling_std(close, bb_period)
+    macro = _ema(close, macro_ema)
+
+    macro_slope_ok = np.zeros(n, dtype=bool)
+    macro_slope_bad = np.zeros(n, dtype=bool)
+    macro_slope_ok[3:] = macro[3:] >= macro[:-3] * 0.995
+    macro_slope_bad[3:] = macro[3:] < macro[:-3] * 0.990
+
+    enter = macro_slope_ok & (close > macro * 0.95) & (close < mid - std_mult * std)
+    exit_ = (close >= mid) | (close < macro * 0.93) | macro_slope_bad
+    return _latch_long_only(enter, exit_, warmup)
+
+
+def orderflow_absorption_uptrend_spot_positions(
+    ohlc: dict[str, np.ndarray],
+    fast_ema: int = 24,
+    macro_ema: int = 120,
+    flow_thresh: float = 0.54,
+    trail_atr: float = 2.5,
+) -> np.ndarray:
+    """Spot Long-Only (0 ou +1): compra retomada de tendência com agressão compradora dominante (taker buy ratio)
+    ou eficiência direcional limpa, mantendo posição com trailing largo em ATR para minimizar giro e taxas.
+    """
+    close = ohlc["close"]
+    high = ohlc["high"]
+    low = ohlc["low"]
+    n = len(close)
+    warmup = max(fast_ema, macro_ema, 20)
+    if fast_ema >= macro_ema or warmup >= n:
+        return np.zeros(n, dtype=float)
+
+    ema_f = _ema(close, fast_ema)
+    ema_m = _ema(close, macro_ema)
+    atr = _atr(high, low, close, 14)
+
+    if "taker_buy_quote" in ohlc and "quote_volume" in ohlc:
+        qvol = np.maximum(ohlc["quote_volume"], 1e-12)
+        buy_ratio = np.where(ohlc["quote_volume"] > 0, ohlc["taker_buy_quote"] / qvol, 0.5)
+        flow_ema = _ema(buy_ratio, 8)
+    else:
+        # Fallback determinístico quando testado em dicionários OHLC puros (sem colunas de volume)
+        candle_span = np.maximum(high - low, 1e-12)
+        close_loc = (close - low) / candle_span
+        flow_ema = _ema(close_loc, 8)
+
+    macro_up = np.zeros(n, dtype=bool)
+    macro_up[3:] = ema_m[3:] >= ema_m[:-3]
+    enter = (close > ema_m) & (ema_f > ema_m) & macro_up & (flow_ema >= flow_thresh)
+
+    pos = np.zeros(n, dtype=float)
     current = 0.0
+    peak = 0.0
     for i in range(warmup, n):
         if current == 0.0:
-            if close[i] > macro[i] and rsi[i] <= entry_rsi:
+            if enter[i]:
                 current = 1.0
+                peak = close[i]
         else:
-            if rsi[i] >= exit_rsi or close[i] < macro[i] * 0.97:
+            if close[i] > peak:
+                peak = close[i]
+            if close[i] < peak - trail_atr * atr[i] or close[i] < ema_m[i] * 0.985:
                 current = 0.0
+                peak = 0.0
         pos[i] = current
     return pos
 
@@ -342,6 +520,61 @@ STRATEGIES: dict[str, StrategySpec] = {
             for er in (30.0, 35.0, 40.0)
             for xr in (55.0, 65.0)
             for te in (100, 160)
+        ],
+        spot_compatible=True,
+    ),
+    "keltner_squeeze_long_only_spot": StrategySpec(
+        name="keltner_squeeze_long_only_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): rompimento Keltner/ATR com EMA inclinada para cima, saída na EMA.",
+        signal_fn=keltner_squeeze_long_only_spot_positions,
+        default_params={"ema_period": 18, "atr_mult": 1.1},
+        param_grid=[
+            {"ema_period": ep, "atr_mult": mult}
+            for ep in (12, 18, 26)
+            for mult in (0.8, 1.1, 1.4, 1.7)
+        ],
+        spot_compatible=True,
+    ),
+    "dual_momentum_vol_filter_spot": StrategySpec(
+        name="dual_momentum_vol_filter_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): momentum positivo + EMA rápida com filtro de pânico ATR/close.",
+        signal_fn=dual_momentum_vol_filter_spot_positions,
+        default_params={"mom_bars": 18, "fast_ema": 20, "vol_mult": 1.25},
+        param_grid=[
+            {"mom_bars": mb, "fast_ema": fe, "vol_mult": vm}
+            for mb in (10, 18, 28)
+            for fe in (12, 20)
+            for vm in (1.25, 1.50)
+        ],
+        spot_compatible=True,
+    ),
+    "bollinger_mean_rev_uptrend_spot": StrategySpec(
+        name="bollinger_mean_rev_uptrend_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): reversão à média abaixo da banda inferior sem colapso da EMA macro.",
+        signal_fn=bollinger_mean_rev_uptrend_spot_positions,
+        default_params={"bb_period": 12, "std_mult": 1.5, "macro_ema": 80},
+        param_grid=[
+            {"bb_period": bp, "std_mult": sm, "macro_ema": me}
+            for bp in (12, 18)
+            for sm in (1.2, 1.5, 1.8)
+            for me in (80, 140)
+        ],
+        spot_compatible=True,
+    ),
+    "orderflow_absorption_uptrend_spot": StrategySpec(
+        name="orderflow_absorption_uptrend_spot",
+        family="spot_brl",
+        description="Spot Long-Only (0/+1): retomada acima da EMA macro com fluxo comprador (taker buy ratio) e trailing ATR.",
+        signal_fn=orderflow_absorption_uptrend_spot_positions,
+        default_params={"fast_ema": 24, "macro_ema": 120, "flow_thresh": 0.54, "trail_atr": 2.5},
+        param_grid=[
+            {"fast_ema": fe, "macro_ema": me, "flow_thresh": ft, "trail_atr": ta}
+            for fe, me in ((16, 80), (24, 120))
+            for ft in (0.52, 0.55)
+            for ta in (2.0, 2.8, 3.5)
         ],
         spot_compatible=True,
     ),

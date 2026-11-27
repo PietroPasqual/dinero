@@ -90,10 +90,11 @@ def build_dashboard(
     passed = sum(1 for e in experiments if e["report"].get("overall_passed"))
     rejected = total - passed
 
+    symbols_seen = sorted({str(e["symbol"]) for e in experiments})
     cards_html: list[str] = []
     for idx, exp in enumerate(experiments, start=1):
         rep = exp["report"]
-        ok = rep.get("overall_passed", False)
+        ok = bool(rep.get("overall_passed", False) and exp.get("bonferroni_wf_passed", True))
         badge_cls = "badge-pass" if ok else "badge-fail"
         badge_txt = "APROVADA (PAPER)" if ok else "REJEITADA"
         wf_m = rep.get("gate3_wf_metrics", {})
@@ -123,9 +124,18 @@ def build_dashboard(
             rep.get("gate3_equity_curve", []), "Gate 3 — Saldo no trecho que ela nunca viu", moeda=exp_s["moeda"]
         )
 
+        bh_ret = wf_m.get("buy_and_hold_return_pct")
+        bh_str = f"{bh_ret:+.2f}%" if bh_ret is not None else "n/d"
+        decay_flag = rep.get("gate3_edge_decay_warning", False)
+        decay_str = (
+            f"Sim ({rep.get('gate3_first_half_return_pct', 0):+.1f}% → {rep.get('gate3_second_half_return_pct', 0):+.1f}%)"
+            if decay_flag
+            else f"Não ({rep.get('gate3_first_half_return_pct', 0):+.1f}% → {rep.get('gate3_second_half_return_pct', 0):+.1f}%)"
+        )
+
         cards_html.append(
             f"""
-            <article class="card">
+            <article class="card exp-card" data-symbol="{html.escape(str(exp['symbol']))}" data-strategy="{html.escape(rep['strategy'])}" data-status="{'pass' if ok else 'fail'}" data-demo="{'yes' if is_demo else 'no'}">
               <div class="card-head">
                 <div>
                   <h2>#{idx} · {html.escape(rep['strategy'])} <span class="muted">({html.escape(exp['symbol'])} · {html.escape(exp['interval'])})</span> {demo_tag}</h2>
@@ -142,8 +152,10 @@ def build_dashboard(
               <div class="meta-grid">
                 <div><span>Melhores Parâmetros</span><strong>{html.escape(json.dumps(rep['best_params']))}</strong></div>
                 <div><span>Platô Lucrativo (G1)</span><strong>{rep['gate1_plateau_ratio_pct']}%</strong></div>
-                <div><span>Retorno OOS (G3)</span><strong>{wf_m.get('total_return_pct', 0)}%</strong></div>
+                <div><span>Retorno OOS vs Buy&amp;Hold</span><strong>{wf_m.get('total_return_pct', 0):+.2f}% vs {bh_str}</strong></div>
                 <div><span>Max Drawdown OOS</span><strong>{wf_m.get('max_drawdown_pct', 0)}%</strong></div>
+                <div><span>Trades OOS / Taxas</span><strong>{wf_m.get('closed_trades', 0)} tr / {wf_m.get('total_fees_pct', 0)}%</strong></div>
+                <div><span>Decaimento OOS (1ª→2ª met.)</span><strong>{decay_str}</strong></div>
                 <div><span>Sharpe / Sortino</span><strong>{wf_m.get('sharpe_ratio', 0)} / {wf_m.get('sortino_ratio', 0)}</strong></div>
                 <div><span>Testes no ativo (Bonferroni α)</span><strong>{exp.get('tests_on_this_symbol', 1)} (α={exp.get('bonferroni_wf_alpha', 0.05)})</strong></div>
               </div>
@@ -155,6 +167,9 @@ def build_dashboard(
             """
         )
 
+    sym_options = '<option value="ALL">Todos os ativos</option>' + "".join(
+        f'<option value="{html.escape(s)}">{html.escape(s)}</option>' for s in symbols_seen
+    )
     glossary_html = "".join(
         f"<dt>{html.escape(k.replace('_', ' '))}</dt><dd>{html.escape(v)}</dd>" for k, v in GLOSSARIO.items()
     )
@@ -166,31 +181,34 @@ def build_dashboard(
 <title>Quant Lab — Painel</title>
 <style>
   body {{ margin: 0; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-  .wrap {{ max-width: 1220px; margin: 0 auto; padding: 28px 20px 60px; }}
-  h1 {{ margin: 0 0 6px; font-size: 26px; }}
-  .sub {{ color: #94a3b8; margin: 0 0 22px; }}
-  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }}
-  .kpi {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px; }}
+  .wrap {{ max-width: 1220px; margin: 0 auto; padding: 28px 16px 60px; }}
+  h1 {{ margin: 0 0 6px; font-size: 24px; }}
+  .sub {{ color: #94a3b8; margin: 0 0 20px; font-size: 14px; line-height: 1.45; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }}
+  .kpi {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px 14px; }}
   .kpi span {{ display: block; font-size: 12px; color: #94a3b8; }}
-  .kpi strong {{ font-size: 24px; }}
-  .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px; margin-bottom: 18px; }}
+  .kpi strong {{ font-size: 22px; }}
+  .filters {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; align-items: center; }}
+  .filters select, .filters input {{ background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 8px 10px; font-size: 13px; }}
+  .filters label {{ font-size: 13px; color: #cbd5e1; display: flex; align-items: center; gap: 6px; }}
+  .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 16px; }}
   .card-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }}
-  .card-head h2 {{ margin: 0; font-size: 18px; }}
-  .muted {{ color: #94a3b8; font-weight: 400; font-size: 14px; }}
+  .card-head h2 {{ margin: 0; font-size: 17px; word-break: break-word; }}
+  .muted {{ color: #94a3b8; font-weight: 400; font-size: 13px; }}
   .verdict {{ margin: 6px 0 0; color: #cbd5e1; font-size: 13px; }}
-  .badge {{ padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }}
+  .badge {{ padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }}
   .badge-pass {{ background: #14532d; color: #86efac; }}
   .badge-fail {{ background: #450a0a; color: #fca5a5; }}
   .pills {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }}
   .pill {{ padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }}
   .pill-ok {{ background: #064e3b; color: #6ee7b7; }}
   .pill-no {{ background: #3f1d2b; color: #fda4af; }}
-  .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 14px; }}
+  .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 14px; }}
   .meta-grid div {{ background: #0f172a; border-radius: 8px; padding: 10px 12px; }}
   .meta-grid span {{ display: block; font-size: 11px; color: #94a3b8; margin-bottom: 3px; }}
-  .meta-grid strong {{ font-size: 13px; }}
-  .charts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }}
-  .plain {{ margin: 8px 0 0; font-size: 15px; font-weight: 600; }}
+  .meta-grid strong {{ font-size: 13px; word-break: break-word; }}
+  .charts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }}
+  .plain {{ margin: 8px 0 0; font-size: 14px; font-weight: 600; }}
   .demo {{ font-size: 11px; background: #334155; color: #cbd5e1; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }}
   .gates {{ list-style: none; padding: 0; margin: 14px 0 6px; display: grid; gap: 8px; }}
   .gates li {{ background: #0f172a; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45; border-left: 3px solid #475569; }}
@@ -210,9 +228,9 @@ def build_dashboard(
 </head>
 <body>
   <div class="wrap">
-    <h1>Quant Lab — Painel de Pesquisa</h1>
+    <h1>Quant Lab — Painel de Pesquisa (Spot BRL)</h1>
     <p class="sub">Cada cartão é uma regra de compra e venda testada no passado. Para ser aprovada, ela precisa passar
-    nos 4 testes (Gates). Este painel só mostra testes: nenhuma ordem é enviada.</p>
+    nos 4 testes (Gates) e no orçamento de Bonferroni. Este painel só mostra testes: nenhuma ordem é enviada.</p>
     <section class="overview">
       <p><strong>{visao['semaforo']} {html.escape(visao['resumo'])}</strong></p>
       <p class="hint">{html.escape(visao['lembrete'])}</p>
@@ -221,11 +239,38 @@ def build_dashboard(
     <div class="kpis">
       <div class="kpi"><span>Testes com dados reais</span><strong>{total - n_demo}</strong></div>
       <div class="kpi"><span>Testes de demonstração</span><strong>{n_demo}</strong></div>
-      <div class="kpi"><span>Aprovadas (podem ir para paper trading)</span><strong style="color:#4ade80">{passed}</strong></div>
+      <div class="kpi"><span>Aprovadas (paper trading)</span><strong style="color:#4ade80">{passed}</strong></div>
       <div class="kpi"><span>Reprovadas</span><strong style="color:#f87171">{rejected}</strong></div>
     </div>
-    {"".join(cards_html) if cards_html else '<p class="sub">Nenhum experimento registrado ainda.</p>'}
+    <div class="filters">
+      <select id="fSymbol" onchange="applyFilters()">{sym_options}</select>
+      <select id="fStatus" onchange="applyFilters()">
+        <option value="ALL">Todos os vereditos</option>
+        <option value="pass">Somente aprovadas</option>
+        <option value="fail">Somente reprovadas</option>
+      </select>
+      <input id="fSearch" type="search" placeholder="Filtrar estratégia..." oninput="applyFilters()"/>
+      <label><input id="fHideDemo" type="checkbox" onchange="applyFilters()"/> Ocultar DEMO</label>
+    </div>
+    <div id="cardsContainer">
+      {"".join(cards_html) if cards_html else '<p class="sub">Nenhum experimento registrado ainda.</p>'}
+    </div>
   </div>
+<script>
+function applyFilters() {{
+  const sym = document.getElementById('fSymbol').value;
+  const st = document.getElementById('fStatus').value;
+  const q = document.getElementById('fSearch').value.toLowerCase().trim();
+  const hideDemo = document.getElementById('fHideDemo').checked;
+  document.querySelectorAll('.exp-card').forEach(el => {{
+    const okSym = (sym === 'ALL' || el.dataset.symbol === sym);
+    const okSt = (st === 'ALL' || el.dataset.status === st);
+    const okQ = (!q || el.dataset.strategy.toLowerCase().includes(q) || el.dataset.symbol.toLowerCase().includes(q));
+    const okDemo = (!hideDemo || el.dataset.demo === 'no');
+    el.style.display = (okSym && okSt && okQ && okDemo) ? '' : 'none';
+  }});
+}}
+</script>
 </body>
 </html>
 """

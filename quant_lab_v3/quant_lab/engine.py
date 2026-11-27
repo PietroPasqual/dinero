@@ -257,24 +257,37 @@ def fast_profit_factor(
     config: BacktestConfig = BacktestConfig(),
     high: np.ndarray | None = None,
     low: np.ndarray | None = None,
+    log_ret: np.ndarray | None = None,
 ) -> float:
     """Versão enxuta para loops de otimização e testes de permutação."""
-    bar_returns, _, _ = compute_bar_returns(close, positions, config, high, low)
-    gross_profit = float(np.sum(bar_returns[bar_returns > 0]))
-    gross_loss = float(np.abs(np.sum(bar_returns[bar_returns < 0])))
+    if log_ret is not None and config.leverage <= 1.0 and config.funding_rate_8h == 0.0:
+        pos_active = positions[:-1]
+        turnover = np.empty_like(pos_active, dtype=float)
+        turnover[0] = abs(float(pos_active[0]))
+        turnover[1:] = np.abs(pos_active[1:] - pos_active[:-1])
+        cost_rate = config.fee_rate + config.slippage_rate
+        bar_returns = pos_active * log_ret - turnover * cost_rate
+    else:
+        bar_returns, _, _ = compute_bar_returns(close, positions, config, high, low)
+    gross_profit = float(np.sum(np.maximum(bar_returns, 0.0)))
+    gross_loss = float(-np.sum(np.minimum(bar_returns, 0.0)))
     if gross_loss <= 1e-12:
         return 0.0
     return gross_profit / gross_loss
 
 
 def df_to_ohlc(df: pd.DataFrame) -> dict[str, np.ndarray]:
-    """Converte DataFrame OHLCV em dicionário de arrays NumPy."""
-    return {
+    """Converte DataFrame OHLCV (+ microestrutura opcional) em dicionário de arrays NumPy."""
+    out: dict[str, np.ndarray] = {
         "open": df["open"].to_numpy(dtype=float),
         "high": df["high"].to_numpy(dtype=float),
         "low": df["low"].to_numpy(dtype=float),
         "close": df["close"].to_numpy(dtype=float),
     }
+    for col in ("volume", "quote_volume", "trades", "taker_buy_base", "taker_buy_quote"):
+        if col in df.columns:
+            out[col] = df[col].to_numpy(dtype=float)
+    return out
 
 
 def _extract_trade_returns(pos_active: np.ndarray, bar_returns: np.ndarray, bar_fees: np.ndarray) -> np.ndarray:

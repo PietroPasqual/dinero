@@ -12,13 +12,15 @@ on:
           - gates
           - batch
           - backtest
+          - plano
+          - data-audit
       symbol:
-        description: "Par Spot BRL (ex: BTCBRL, ETHBRL, SOLBRL)"
+        description: "Par Spot BRL (ex: BTCBRL, ETHBRL, SOLBRL, BNBBRL, SUIBRL)"
         required: true
         default: "BTCBRL"
         type: string
       strategy:
-        description: "Estratégia (usada em gates/backtest)"
+        description: "Estratégia (usada em gates/backtest/plano)"
         required: true
         default: "ema_regime_long_only_spot"
         type: choice
@@ -26,6 +28,10 @@ on:
           - donchian_long_only_spot
           - ema_regime_long_only_spot
           - rsi_pullback_uptrend_spot
+          - keltner_squeeze_long_only_spot
+          - dual_momentum_vol_filter_spot
+          - bollinger_mean_rev_uptrend_spot
+          - orderflow_absorption_uptrend_spot
       interval:
         description: "Timeframe"
         required: true
@@ -39,6 +45,11 @@ on:
         description: "Dias de histórico"
         required: true
         default: "730"
+        type: string
+      capital:
+        description: "Capital / Patrimônio em R$ (usado no sizing da Muralha de Risco)"
+        required: true
+        default: "10000"
         type: string
       is_perms:
         description: "Permutações Gate 2 (recomendado: 1000 em dados reais)"
@@ -72,6 +83,15 @@ jobs:
           cache: "pip"
           cache-dependency-path: quant_lab_v3/requirements.txt
 
+      - name: Cache incremental de candles da Binance
+        uses: actions/cache@v4
+        with:
+          path: quant_lab_v3/data_cache
+          key: dinero-klines-${{ github.event.inputs.symbol || 'BTCBRL' }}-${{ github.event.inputs.interval || '4h' }}-${{ github.run_id }}
+          restore-keys: |
+            dinero-klines-${{ github.event.inputs.symbol || 'BTCBRL' }}-${{ github.event.inputs.interval || '4h' }}-
+            dinero-klines-
+
       - name: Instalar dependências
         run: pip install -r requirements.txt
 
@@ -86,28 +106,38 @@ jobs:
           STRATEGY: ${{ github.event.inputs.strategy || 'ema_regime_long_only_spot' }}
           INTERVAL: ${{ github.event.inputs.interval || '4h' }}
           DAYS: ${{ github.event.inputs.days || '730' }}
+          CAPITAL: ${{ github.event.inputs.capital || '10000' }}
           IS_PERMS: ${{ github.event.inputs.is_perms || '1000' }}
           WF_PERMS: ${{ github.event.inputs.wf_perms || '150' }}
         run: |
           if [ "$MODE" = "batch" ]; then
-            python cli.py batch --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" | tee run_output.txt
+            python cli.py batch --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
           elif [ "$MODE" = "backtest" ]; then
-            python cli.py backtest --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" | tee run_output.txt
+            python cli.py backtest --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
+          elif [ "$MODE" = "plano" ]; then
+            python cli.py plano --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --summary-md summary_mobile.md | tee run_output.txt
+          elif [ "$MODE" = "data-audit" ]; then
+            python cli.py data-audit --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --summary-md summary_mobile.md | tee run_output.txt
           else
-            python cli.py gates --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" | tee run_output.txt
+            python cli.py gates --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
           fi
 
       - name: Publicar resumo legível no celular (Job Summary)
         run: |
+          if [ -f summary_mobile.md ]; then
+            cat summary_mobile.md >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+          fi
           {
-            echo "## Dinero Spot BRL — Resultado da Rodada"
+            echo "<details><summary>Log completo do terminal</summary>"
             echo ""
             echo '```text'
             tail -n 120 run_output.txt
             echo '```'
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Salvar Dashboard HTML e Journal como Artifact
+      - name: Salvar Dashboard HTML, Journal e Pine Script como Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -115,4 +145,5 @@ jobs:
           path: |
             quant_lab_v3/experiments/dashboard.html
             quant_lab_v3/experiments/journal.jsonl
+            quant_lab_v3/experiments/latest_plan.pine
           if-no-files-found: ignore
