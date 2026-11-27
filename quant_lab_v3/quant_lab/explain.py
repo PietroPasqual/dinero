@@ -165,6 +165,9 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
     partes3 = [f"No trecho que ela nunca viu: {_pct(ret)} com {trades} operações, pior queda de {_num(abs(dd))}%."]
     if bh is not None:
         partes3.append(f"Só segurar a moeda dava {_pct(float(bh))}.")
+    embargo = int(report.get("gate3_embargo_bars", 0) or 0)
+    if embargo > 0:
+        partes3.append(f"(Embargo purgado de {embargo} barras entre treino e teste.)")
     if trades < min_trades and regra_antiga:
         partes3.append(f"Pela regra atual (mínimo {min_trades} operações) seria reprovado; "
                        "este teste foi feito antes dessa regra existir.")
@@ -200,6 +203,12 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
                        "sorte. Não se guie por esse número sozinho.")
     if bh is not None and ret > float(bh) and ret <= 0:
         atencao.append("Perdeu menos que segurar a moeda, mas ainda perdeu dinheiro.")
+    if report.get("gate3_edge_decay_warning") and ret > 0:
+        h1 = float(report.get("gate3_first_half_return_pct", 0.0))
+        h2 = float(report.get("gate3_second_half_return_pct", 0.0))
+        atencao.append(
+            f"Alerta de decaimento de edge fora da amostra: 1ª metade fez {_pct(h1)}, mas 2ª metade caiu para {_pct(h2)}."
+        )
 
     primeiro_falho = next((g["gate"] for g in gates if not g["passou"]), None)
     if report.get("overall_passed") and bonf_ok:

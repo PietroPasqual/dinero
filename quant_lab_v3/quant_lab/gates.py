@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
+import os
 
 import numpy as np
 
 from .engine import BacktestConfig, fast_profit_factor, run_backtest_from_positions
-from .strategies import StrategySpec
+from .strategies import StrategySpec, get_strategy
 
 
 # Réguas de aprovação dos 4 Gates (usadas também pelas explicações em quant_lab/explain.py).
@@ -28,12 +30,12 @@ def permute_ohlc_bars(
     rng: np.random.Generator,
     start_idx: int = 0,
 ) -> dict[str, np.ndarray]:
-    """Permutação OHLC estilo Timothy Masters:
+    """Permutação OHLC estilo Timothy Masters (vetorizada em log-espaço):
     - Mantém a primeira barra de referência (start_idx) intacta
     - Embaralha separadamente os gaps inter-barra ln(open_t / close_{t-1})
-    - Embaralha juntos os movimentos intrabar (ln(H/O), ln(L/O), ln(C/O)) para preservar
-      a geometria válida de cada candle (high >= max(open, close) e low <= min(open, close))
-    - Preserva o preço inicial, o preço final aproximado e a distribuição marginal dos retornos
+    - Embaralha juntos os movimentos intrabar (ln(H/O), ln(L/O), ln(C/O)) e variáveis intrabar
+      de volume/fluxo na mesma permutação `bar_perm` para destruir qualquer estrutura serial
+      preservando a geometria e as razões intrabar válidas de cada candle.
     """
     out = {k: v.copy() for k, v in ohlc.items()}
     n = len(ohlc["close"])
@@ -65,17 +67,25 @@ def permute_ohlc_bars(
     new_c = np.empty_like(c)
 
     new_o[0], new_h[0], new_l[0], new_c[0] = o[0], h[0], l[0], c[0]
-    for i in range(m):
-        oi = new_c[i] * np.exp(shuf_gaps[i])
-        new_o[i + 1] = oi
-        new_h[i + 1] = oi * np.exp(shuf_h[i])
-        new_l[i + 1] = oi * np.exp(shuf_l[i])
-        new_c[i + 1] = oi * np.exp(shuf_c[i])
+    cum_log = np.cumsum(shuf_gaps + shuf_c)
+    new_c[1:] = c[0] * np.exp(cum_log)
+    new_o[1:] = new_c[:-1] * np.exp(shuf_gaps)
+    new_h[1:] = new_o[1:] * np.exp(shuf_h)
+    new_l[1:] = new_o[1:] * np.exp(shuf_l)
 
     out["open"][start_idx:] = new_o
     out["high"][start_idx:] = new_h
     out["low"][start_idx:] = new_l
     out["close"][start_idx:] = new_c
+
+    for aux_col in ("volume", "quote_volume", "trades", "taker_buy_base", "taker_buy_quote"):
+        if aux_col in out:
+            arr = out[aux_col][start_idx:]
+            shuf_aux = np.empty_like(arr)
+            shuf_aux[0] = arr[0]
+            shuf_aux[1:] = arr[1:][bar_perm]
+            out[aux_col][start_idx:] = shuf_aux
+
     return out
 
 
@@ -89,10 +99,13 @@ def optimize_on_slice(
     best_params = strategy.param_grid[0]
     best_score = -1.0
     close = ohlc["close"]
+    log_ret = np.log(close[1:] / close[:-1]) if len(close) >= 2 else None
+    high = ohlc["high"]
+    low = ohlc["low"]
 
     for params in strategy.param_grid:
         pos = strategy.signal_fn(ohlc, **params)
-        score = fast_profit_factor(close, pos, config, ohlc["high"], ohlc["low"])
+        score = fast_profit_factor(close, pos, config, high, low, log_ret=log_ret)
         results.append((params, score))
         if score > best_score:
             best_score = score
@@ -150,8 +163,52 @@ def run_walk_forward(
 
     oos_close = ohlc["close"][oos_start:]
     oos_pos = oos_positions[oos_start:]
-    pf = fast_profit_factor(oos_close, oos_pos, config, ohlc["high"][oos_start:], ohlc["low"][oos_start:])
+    oos_lr = np.log(oos_close[1:] / oos_close[:-1]) if len(oos_close) >= 2 else None
+    pf = fast_profit_factor(oos_close, oos_pos, config, ohlc["high"][oos_start:], ohlc["low"][oos_start:], log_ret=oos_lr)
     return oos_positions, pf
+
+
+def _worker_is_batch_inline(
+    train_ohlc: dict[str, np.ndarray],
+    spec: StrategySpec,
+    config: BacktestConfig,
+    child_seeds: list,
+) -> list[float]:
+    scores: list[float] = []
+    for cs in child_seeds:
+        local_rng = np.random.default_rng(cs)
+        perm_train = permute_ohlc_bars(train_ohlc, local_rng, start_idx=0)
+        _, perm_pf, _ = optimize_on_slice(perm_train, spec, config)
+        scores.append(float(perm_pf))
+    return scores
+
+
+def _worker_wf_batch_inline(
+    ohlc: dict[str, np.ndarray],
+    spec: StrategySpec,
+    config: BacktestConfig,
+    train_bars: int,
+    test_bars: int,
+    embargo_bars: int,
+    child_seeds: list,
+) -> list[float]:
+    scores: list[float] = []
+    for cs in child_seeds:
+        local_rng = np.random.default_rng(cs)
+        perm_full = permute_ohlc_bars(ohlc, local_rng, start_idx=train_bars)
+        _, perm_wf_pf = run_walk_forward(perm_full, spec, config, train_bars, test_bars, embargo_bars=embargo_bars)
+        scores.append(float(perm_wf_pf))
+    return scores
+
+
+def _worker_is_batch(args: tuple) -> list[float]:
+    train_ohlc, strat_name, config, child_seeds = args
+    return _worker_is_batch_inline(train_ohlc, get_strategy(strat_name), config, child_seeds)
+
+
+def _worker_wf_batch(args: tuple) -> list[float]:
+    ohlc, strat_name, config, train_bars, test_bars, embargo_bars, child_seeds = args
+    return _worker_wf_batch_inline(ohlc, get_strategy(strat_name), config, train_bars, test_bars, embargo_bars, child_seeds)
 
 
 @dataclass
@@ -206,9 +263,9 @@ def run_four_gates(
     seed: int = 42,
     min_oos_trades: int = 30,
     embargo_bars: int = 0,
+    workers: int | None = None,
 ) -> FourGateReport:
-    """Executa os 4 Gates em ordem usando permutação OHLC completa."""
-    rng = np.random.default_rng(seed)
+    """Executa os 4 Gates em ordem usando permutação OHLC completa (com paralelismo determinístico opcional)."""
     n = len(ohlc["close"])
     train_bars = int(n * train_ratio)
     train_ohlc = slice_ohlc(ohlc, 0, train_bars)
@@ -218,15 +275,39 @@ def run_four_gates(
     profitable_share = sum(1 for _, s in sweep if s > G1_PLATEAU_PF) / max(len(sweep), 1)
     gate1_passed = best_pf >= G1_MIN_PF and profitable_share >= G1_MIN_PLATEAU
 
-    # Gate 2: In-sample OHLC permutation test
-    is_perm_scores: list[float] = []
-    beats_is = 0
-    for _ in range(is_perms):
-        perm_train = permute_ohlc_bars(train_ohlc, rng, start_idx=0)
-        _, perm_pf, _ = optimize_on_slice(perm_train, strategy, config)
-        is_perm_scores.append(round(perm_pf, 4))
-        if perm_pf >= best_pf:
-            beats_is += 1
+    n_workers = workers if workers is not None else (os.cpu_count() or 1)
+    can_parallel = n_workers > 1 and (is_perms + wf_perms) >= 80
+    try:
+        resolved = get_strategy(strategy.name)
+        if resolved.signal_fn is not strategy.signal_fn:
+            can_parallel = False
+    except ValueError:
+        can_parallel = False
+
+    ss_root = np.random.SeedSequence(seed)
+    is_seeds = ss_root.spawn(is_perms)
+    wf_seeds = ss_root.spawn(wf_perms)
+
+    if can_parallel:
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            is_chunks = [list(c) for c in np.array_split(np.array(is_seeds, dtype=object), n_workers) if len(c) > 0]
+            is_batches = list(pool.map(_worker_is_batch, [(train_ohlc, strategy.name, config, ch) for ch in is_chunks]))
+            raw_is_scores = [s for batch in is_batches for s in batch]
+
+            wf_chunks = [list(c) for c in np.array_split(np.array(wf_seeds, dtype=object), n_workers) if len(c) > 0]
+            wf_batches = list(
+                pool.map(
+                    _worker_wf_batch,
+                    [(ohlc, strategy.name, config, train_bars, test_bars, embargo_bars, ch) for ch in wf_chunks],
+                )
+            )
+            raw_wf_scores = [s for batch in wf_batches for s in batch]
+    else:
+        raw_is_scores = _worker_is_batch_inline(train_ohlc, strategy, config, is_seeds)
+        raw_wf_scores = _worker_wf_batch_inline(ohlc, strategy, config, train_bars, test_bars, embargo_bars, wf_seeds)
+
+    beats_is = sum(1 for s in raw_is_scores if s >= best_pf)
+    is_perm_scores = [round(s, 4) for s in raw_is_scores]
     gate2_p = (beats_is + 1) / (is_perms + 1)
     gate2_passed = gate2_p < G2_ALPHA
 
@@ -243,17 +324,8 @@ def run_four_gates(
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades
     gate3_passed = wf_pf >= G3_MIN_PF and wf_metrics.total_return_pct > 0 and gate3_enough_trades
 
-    # Gate 4: Walk-Forward OHLC Permutation Test
-    wf_perm_scores: list[float] = []
-    beats_wf = 0
-    for _ in range(wf_perms):
-        perm_full = permute_ohlc_bars(ohlc, rng, start_idx=train_bars)
-        _, perm_wf_pf = run_walk_forward(
-            perm_full, strategy, config, train_bars, test_bars, embargo_bars=embargo_bars
-        )
-        wf_perm_scores.append(round(perm_wf_pf, 4))
-        if perm_wf_pf >= wf_pf:
-            beats_wf += 1
+    beats_wf = sum(1 for s in raw_wf_scores if s >= wf_pf)
+    wf_perm_scores = [round(s, 4) for s in raw_wf_scores]
     gate4_p = (beats_wf + 1) / (wf_perms + 1)
     gate4_passed = gate4_p < G4_ALPHA
 

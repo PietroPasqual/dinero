@@ -122,6 +122,64 @@ class TestMegaUpgrade(unittest.TestCase):
             out = save_pine_script(p, dec, Path(tmp) / "btc.pine")
             self.assertTrue(out.exists())
 
+    def test_market_quality_audit_and_abdi_ranaldo_spread(self) -> None:
+        from quant_lab.data_loader import audit_market_quality, estimate_abdi_ranaldo_spread_pct
+
+        df = generate_demo_data(n_bars=300, interval="4h")
+        spread = estimate_abdi_ranaldo_spread_pct(df)
+        self.assertGreaterEqual(spread, 0.0)
+        qa_clean = audit_market_quality(df, interval="4h", min_p10_quote_vol=1000.0)
+        self.assertTrue(qa_clean["liquidity_ok"])
+
+        # Simula par ilíquido com barras sem volume e livro travado
+        df_illiquid = df.copy()
+        df_illiquid.loc[10:25, "volume"] = 0.0
+        df_illiquid.loc[10:25, "quote_volume"] = 0.0
+        qa_bad = audit_market_quality(df_illiquid, interval="4h", min_p10_quote_vol=50000.0)
+        self.assertFalse(qa_bad["liquidity_ok"])
+        self.assertGreaterEqual(qa_bad["zero_volume_bars"], 16)
+        self.assertGreater(len(qa_bad["warnings"]), 0)
+
+    def test_parallel_and_single_worker_gates_are_bit_identical(self) -> None:
+        ohlc = df_to_ohlc(generate_demo_data(n_bars=800, regime_trend=True))
+        cfg = BacktestConfig.for_market("spot_brl")
+        spec = STRATEGIES["orderflow_absorption_uptrend_spot"]
+        rep_seq = run_four_gates(ohlc, spec, cfg, is_perms=50, wf_perms=35, seed=123, workers=1)
+        rep_par = run_four_gates(ohlc, spec, cfg, is_perms=50, wf_perms=35, seed=123, workers=2)
+        self.assertEqual(rep_seq.gate1_in_sample_pf, rep_par.gate1_in_sample_pf)
+        self.assertEqual(rep_seq.gate2_p_value, rep_par.gate2_p_value)
+        self.assertEqual(rep_seq.gate2_perm_scores, rep_par.gate2_perm_scores)
+        self.assertEqual(rep_seq.gate3_wf_pf, rep_par.gate3_wf_pf)
+        self.assertEqual(rep_seq.gate4_wf_p_value, rep_par.gate4_wf_p_value)
+        self.assertEqual(rep_seq.gate4_perm_scores, rep_par.gate4_perm_scores)
+
+    def test_cli_data_audit_and_plano_offline(self) -> None:
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pine_file = Path(tmp) / "plan.pine"
+            md_file = Path(tmp) / "summary.md"
+            cmd = [
+                sys.executable,
+                "cli.py",
+                "plano",
+                "--demo",
+                "--symbol",
+                "BTCBRL",
+                "--capital",
+                "10000",
+                "--pine-out",
+                str(pine_file),
+                "--summary-md",
+                str(md_file),
+            ]
+            proc = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True, check=True)
+            self.assertIn("MURALHA DE RISCO v2", proc.stdout)
+            self.assertTrue(pine_file.exists())
+            self.assertTrue(md_file.exists())
+            self.assertIn("//@version=6", md_file.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

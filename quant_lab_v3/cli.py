@@ -10,15 +10,18 @@ import json
 import os
 import sys
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 
 from quant_lab.dashboard import build_dashboard
-from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
+from quant_lab.data_loader import audit_market_quality, fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
 from quant_lab.gates import run_four_gates
 from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
-from quant_lab.strategies import STRATEGIES, get_strategy
+from quant_lab.pine_export import render_pine_script, save_pine_script
+from quant_lab.risk_wall import TradeProposal, evaluate_proposal
+from quant_lab.strategies import STRATEGIES, _atr, get_strategy
 
 
 # Mesmos pisos do servidor MCP: em dados reais, poucas permutações deixam o p-value fácil de passar por sorte.
@@ -39,6 +42,18 @@ def _print_explicacao(exp: dict) -> None:
         print(f"   ➡️  {exp['proximo_passo']}")
 
 
+def _print_data_audit(symbol_label: str, interval: str, currency: str, qa: dict) -> None:
+    moeda = "R$" if currency == "BRL" else "US$"
+    status = "✅ Liquidez & Série OK" if qa["liquidity_ok"] else "⚠️ Atenção na Qualidade/Liquidez"
+    print(
+        f"📊 Auditoria de Dados [{symbol_label} · {interval}]: {status} | "
+        f"{qa['total_bars']} barras | gaps={qa['gap_count']} | vol P10={moeda} {qa['p10_quote_vol']:,.0f}/barra | "
+        f"spread est.={qa['est_spread_pct']:.3f}% | slippage rec.={qa['recommended_slippage_rate']*100:.3f}%"
+    )
+    for w in qa.get("warnings", []):
+        print(f"   ⚠️  {w}")
+
+
 def _comecar() -> None:
     print("""
 Bem-vindo ao Quant Lab. Em uma frase: ele testa regras de compra e venda no passado e
@@ -57,27 +72,36 @@ Vamos fazer um teste de mentira, offline, para você ver como funciona.
     print("""
 Próximos passos, em ordem (cada um explica o resultado em português):
   1. python cli.py list                       → ver as estratégias disponíveis
-  2. python cli.py gates --demo --is-perms 100 --wf-perms 50
-                                              → os 4 testes completos, ainda com dados de mentira
+  2. python cli.py data-audit --symbol BTCBRL → auditar liquidez em R$, spread e buracos nos candles
   3. python cli.py gates --symbol BTCBRL --days 730
-                                              → os 4 testes com preços reais do Bitcoin em Reais (vários minutos).
-                                                Atenção: cada teste real conta no orçamento do ativo (ver 'resumo').
-  4. python cli.py dashboard                  → abre um painel visual em experiments/dashboard.html
-  5. python cli.py resumo                     → o que já foi testado e se algo foi aprovado
-  6. python cli.py glossario drawdown         → explica qualquer termo (ou só 'glossario' para todos)
-
-Regra de ouro: só considere operar algo que passou nos 4 testes E depois em 2 semanas de
-paper trading (dinheiro de mentira). Até hoje, nenhuma estratégia passou.
+                                              → os 4 testes com preços reais do Bitcoin em Reais
+  4. python cli.py plano --symbol BTCBRL --capital 10000
+                                              → dimensionamento na Muralha de Risco v2 + Pine Script v6 (TradingView)
+  5. python cli.py dashboard                  → abre um painel visual em experiments/dashboard.html
+  6. python cli.py resumo                     → o que já foi testado e se algo foi aprovado
+  7. python cli.py glossario drawdown         → explica qualquer termo (ou só 'glossario' para todos)
 """)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Quant Lab v3 — Backtest determinístico, 4 Gates OHLC, Spot BRL, Journal e Dashboard"
+        description="Quant Lab v3 — Backtest determinístico, 4 Gates OHLC, Auditoria Spot BRL, Muralha de Risco v2 e Pine v6"
     )
     parser.add_argument(
         "command",
-        choices=["comecar", "list", "registry", "backtest", "gates", "batch", "dashboard", "resumo", "glossario"],
+        choices=[
+            "comecar",
+            "list",
+            "registry",
+            "data-audit",
+            "plano",
+            "backtest",
+            "gates",
+            "batch",
+            "dashboard",
+            "resumo",
+            "glossario",
+        ],
         help="Comando a executar (primeira vez: comecar)",
     )
     parser.add_argument("termo", nargs="?", default="", help="Termo para o comando glossario (ex.: drawdown)")
@@ -86,7 +110,7 @@ def main() -> None:
     parser.add_argument("--symbol", default=None, help="Par na Binance (ex: BTCBRL em spot_brl, BTCUSDT em futures)")
     parser.add_argument("--interval", default="4h", choices=["15m", "1h", "4h", "1d"])
     parser.add_argument("--days", type=int, default=365, help="Dias de histórico")
-    parser.add_argument("--capital", type=float, default=1000.0, help="Capital inicial (R$ em spot_brl ou USDT)")
+    parser.add_argument("--capital", type=float, default=1000.0, help="Capital inicial / patrimônio (R$ em spot_brl)")
     parser.add_argument("--leverage", type=float, default=1.0, help="Alavancagem (ignorada em spot/spot_brl)")
     parser.add_argument(
         "--funding-8h",
@@ -97,11 +121,30 @@ def main() -> None:
     parser.add_argument("--is-perms", type=int, default=200, help="Permutações no Gate 2")
     parser.add_argument("--wf-perms", type=int, default=100, help="Permutações no Gate 4")
     parser.add_argument(
+        "--embargo-bars",
+        type=int,
+        default=6,
+        help="Embargo purgado (barras descartadas entre treino e teste no Walk-Forward; padrão: 6)",
+    )
+    parser.add_argument(
+        "--adaptive-slippage",
+        action="store_true",
+        help="Eleva automaticamente o slippage quando o spread efetivo estimado do par for maior que o padrão",
+    )
+    parser.add_argument(
         "--market",
         default="spot_brl",
         choices=["spot_brl", "spot", "futures"],
         help="Mercado: spot_brl (padrão Brasil em Real), spot (USDT) ou futures (perpétuos USDT)",
     )
+    parser.add_argument("--entry-brl", type=float, default=None, help="Preço de entrada em R$ para o comando 'plano'")
+    parser.add_argument("--stop-brl", type=float, default=None, help="Preço de stop em R$ para o comando 'plano'")
+    parser.add_argument("--target-brl", type=float, default=None, help="Preço de alvo final em R$ para o comando 'plano'")
+    parser.add_argument("--exposure-brl", type=float, default=0.0, help="Exposição já aberta em R$ para 'plano'")
+    parser.add_argument("--open-positions", type=int, default=0, help="Posições abertas atuais para 'plano'")
+    parser.add_argument("--pnl-today-brl", type=float, default=0.0, help="Resultado realizado no dia em R$ para 'plano'")
+    parser.add_argument("--pine-out", type=str, default="experiments/latest_plan.pine", help="Arquivo de saída Pine v6")
+    parser.add_argument("--summary-md", type=str, default=None, help=" Caminho opcional para salvar resumo Markdown mobile")
     parser.add_argument("--demo", action="store_true", help="Usa série sintética offline")
     parser.add_argument("--demo-trend", action="store_true", help="Injeta tendência sintética no modo --demo")
     args = parser.parse_args()
@@ -113,6 +156,8 @@ def main() -> None:
         parser.error("--leverage precisa estar entre 0 (exclusivo) e 125.")
     if args.is_perms < 1 or args.wf_perms < 1:
         parser.error("--is-perms e --wf-perms precisam ser pelo menos 1.")
+    if args.embargo_bars < 0:
+        parser.error("--embargo-bars precisa ser >= 0.")
 
     # Journal, dashboard e cache sempre na pasta do projeto: rodar de outra pasta zeraria o histórico.
     os.chdir(Path(__file__).resolve().parent)
@@ -126,6 +171,65 @@ def main() -> None:
         sys.exit(f"Erro: não consegui acessar a Binance ({exc.reason}). Confira a internet.")
     except (ValueError, RuntimeError) as exc:
         sys.exit(f"Erro: {exc}")
+
+
+def _executar_plano(args: argparse.Namespace, df, symbol: str) -> None:
+    ohlc = df_to_ohlc(df)
+    last_close = float(ohlc["close"][-1])
+    atr_series = _atr(ohlc["high"], ohlc["low"], ohlc["close"], 14)
+    atr14 = float(atr_series[-1])
+
+    entry_brl = float(args.entry_brl) if args.entry_brl is not None else round(last_close, 4)
+    stop_brl = float(args.stop_brl) if args.stop_brl is not None else round(max(entry_brl - 1.5 * atr14, entry_brl * 0.90), 4)
+    target_brl = float(args.target_brl) if args.target_brl is not None else round(entry_brl + 3.0 * atr14, 4)
+
+    proposal = TradeProposal(
+        symbol=symbol,
+        side="buy",
+        entry_brl=entry_brl,
+        stop_brl=stop_brl,
+        target_brl=target_brl,
+        last_close_brl=last_close,
+        atr14_brl=atr14,
+    )
+    decision = evaluate_proposal(
+        proposal=proposal,
+        equity_brl=args.capital,
+        current_exposure_brl=args.exposure_brl,
+        open_positions=args.open_positions,
+        pnl_today_brl=args.pnl_today_brl,
+        kill_switch_dir=Path("."),
+    )
+    pine_path = save_pine_script(proposal, decision, Path(args.pine_out), strategy_name=args.strategy)
+    pine_code = render_pine_script(proposal, decision, strategy_name=args.strategy)
+
+    icon = "🟢" if decision.verdict == "GO" else ("🟡" if decision.verdict == "GO SMALLER" else "🔴")
+    print(f"\n=== MURALHA DE RISCO v2 | {symbol} ({args.interval}) ===")
+    print(f"{icon}  Veredito: {decision.verdict} (Aprovado={decision.approved})")
+    print(f"   • Último fechamento: R$ {last_close:,.4f} | ATR(14): R$ {atr14:,.4f}")
+    print(f"   • Entrada: R$ {entry_brl:,.4f} | Stop: R$ {stop_brl:,.4f} | Alvo 1 (1R): R$ {decision.target_1_brl:,.4f} | Alvo 2: R$ {target_brl:,.4f}")
+    print(f"   • Tamanho aprovado: R$ {decision.notional_brl:,.2f} ({decision.qty:.8f} unid. · R:R={decision.reward_risk:.2f}x)")
+    print(f"   • Risco no Stop: R$ {decision.max_loss_brl:,.2f} | Estresse de Gap (2x ATR): R$ {decision.stress_loss_brl:,.2f}")
+    for r in decision.reasons:
+        print(f"   • {r}")
+    print(f"\n📌 Indicador Pine Script v6 salvo em: {pine_path}")
+
+    if args.summary_md:
+        md = [
+            f"## Muralha de Risco v2 · `{symbol}` (`{args.interval}`)",
+            f"- **Veredito:** {icon} **{decision.verdict}** (`R:R = {decision.reward_risk:.2f}x`)",
+            f"- **Último Fechamento / ATR(14):** `R$ {last_close:,.4f}` / `R$ {atr14:,.4f}`",
+            f"- **Níveis:** Entrada `R$ {entry_brl:,.4f}` · Stop `R$ {stop_brl:,.4f}` · Alvo 1 `R$ {decision.target_1_brl:,.4f}` · Alvo Final `R$ {target_brl:,.4f}`",
+            f"- **Tamanho Aprovado:** `R$ {decision.notional_brl:,.2f}` (`{decision.qty:.8f}` unid.)",
+            f"- **Perda Máx. Stop / Estresse 2x ATR:** `R$ {decision.max_loss_brl:,.2f}` / `R$ {decision.stress_loss_brl:,.2f}`",
+            "- **Motivos:** " + "; ".join(decision.reasons),
+            "",
+            "### Pine Script v6 (copie e cole no TradingView)",
+            "```pine",
+            pine_code.strip(),
+            "```",
+        ]
+        Path(args.summary_md).write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
 def _executar(args: argparse.Namespace) -> None:
@@ -175,7 +279,6 @@ def _executar(args: argparse.Namespace) -> None:
         df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
         source_label = symbol if not is_spot else f"{symbol}-SPOT"
 
-    ohlc = df_to_ohlc(df)
     cfg = BacktestConfig.for_market(
         market=args.market,
         leverage=args.leverage,
@@ -183,15 +286,60 @@ def _executar(args: argparse.Namespace) -> None:
         funding_rate_8h=args.funding_8h,
         initial_capital=args.capital,
     )
+    qa = audit_market_quality(df, interval=args.interval)
+
+    if args.command == "data-audit":
+        _print_data_audit(source_label, args.interval, cfg.currency, qa)
+        if args.detalhes:
+            print(json.dumps(qa, indent=2, ensure_ascii=False))
+        if args.summary_md:
+            md = [
+                f"## Auditoria de Dados · `{source_label}` (`{args.interval}`)",
+                f"- **Status:** {'✅ OK' if qa['liquidity_ok'] else '⚠️ Atenção'}",
+                f"- **Barras fechadas:** `{qa['total_bars']}` · **Gaps:** `{qa['gap_count']}` (`~{qa['missing_bars_est']}` barras faltantes)",
+                f"- **Volume Mediano / P10 por barra:** `{cfg.currency} {qa['median_quote_vol']:,.0f}` / `{cfg.currency} {qa['p10_quote_vol']:,.0f}`",
+                f"- **Negócios medianos/barra:** `{qa['median_trades']:.0f}` · **Barras sem volume:** `{qa['zero_volume_bars']}`",
+                f"- **Spread Efetivo Est. (Abdi-Ranaldo):** `{qa['est_spread_pct']:.3f}%` · **Slippage recomendado:** `{qa['recommended_slippage_rate']*100:.3f}%`",
+            ]
+            for w in qa.get("warnings", []):
+                md.append(f"- ⚠️ {w}")
+            Path(args.summary_md).write_text("\n".join(md) + "\n", encoding="utf-8")
+        return
+
+    if args.command == "plano":
+        _print_data_audit(source_label, args.interval, cfg.currency, qa)
+        _executar_plano(args, df, symbol)
+        return
+
+    _print_data_audit(source_label, args.interval, cfg.currency, qa)
+    if args.adaptive_slippage and qa["recommended_slippage_rate"] > cfg.slippage_rate:
+        print(
+            f"   ⚙️  Slippage adaptativo ativado: elevando de {cfg.slippage_rate*100:.3f}% "
+            f"para {qa['recommended_slippage_rate']*100:.3f}% com base no spread real do par."
+        )
+        cfg = replace(cfg, slippage_rate=qa["recommended_slippage_rate"])
+
+    ohlc = df_to_ohlc(df)
 
     if args.command == "backtest":
         spec = get_strategy(args.strategy)
         pos = spec.signal_fn(ohlc, **spec.default_params)
         metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"])
         print(f"\n=== {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
-        _print_explicacao(explain_backtest(metrics.to_dict(), cfg.initial_capital))
+        exp_bt = explain_backtest(metrics.to_dict(), cfg.initial_capital)
+        _print_explicacao(exp_bt)
         if args.detalhes:
             print(json.dumps(metrics.to_dict(), indent=2, ensure_ascii=False))
+        if args.summary_md:
+            m = metrics.to_dict()
+            md = [
+                f"## Backtest Rápido · `{source_label}` (`{args.interval}`) · `{spec.name}`",
+                f"- **Semáforo:** {exp_bt['semaforo']} {exp_bt['resumo']}",
+                f"- **Retorno Estratégia vs Buy & Hold:** `{m['total_return_pct']:+.2f}%` vs `{m['buy_and_hold_return_pct']:+.2f}%`",
+                f"- **Max Drawdown vs B&H:** `{m['max_drawdown_pct']:.2f}%` vs `{m['buy_and_hold_max_dd_pct']:.2f}%`",
+                f"- **Profit Factor:** `{m['profit_factor']:.3f}` · **Trades:** `{m['closed_trades']}` · **Taxas+Slippage:** `{m['total_fees_pct']:.2f}%`",
+            ]
+            Path(args.summary_md).write_text("\n".join(md) + "\n", encoding="utf-8")
         return
 
     is_perms, wf_perms = args.is_perms, args.wf_perms
@@ -208,6 +356,15 @@ def _executar(args: argparse.Namespace) -> None:
     else:
         targets = [get_strategy(args.strategy)]
 
+    md_rows: list[str] = [
+        f"## Dinero Spot BRL — Validação 4 Gates · `{source_label}` (`{args.interval}`)",
+        "",
+        f"- **Dados:** `{qa['total_bars']}` barras fechadas · Gaps: `{qa['gap_count']}` · Vol P10: `{cfg.currency} {qa['p10_quote_vol']:,.0f}`/barra · Spread est.: `{qa['est_spread_pct']:.3f}%` · Slippage modelado: `{cfg.slippage_rate*100:.3f}%` · Embargo WF: `{args.embargo_bars}` barras",
+        "",
+        "| Estratégia | Gate 1 (PF / Platô) | Gate 2 (`p`) | Gate 3 OOS (PF · Ret vs B&H · Trades) | Gate 4 (`p` vs Bonf.) | Veredito |",
+        "|---|---|---|---|---|---|",
+    ]
+
     for spec in targets:
         print(f"\n=== 4 GATES | {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
         spec_wf_perms = wf_perms
@@ -223,17 +380,32 @@ def _executar(args: argparse.Namespace) -> None:
             config=cfg,
             is_perms=is_perms,
             wf_perms=spec_wf_perms,
+            embargo_bars=args.embargo_bars,
         )
         entry = log_experiment(source_label, args.interval, report)
         summary = report.to_dict(compact=True)
         summary["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
         summary["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
-        _print_explicacao(explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"]))
+        exp_g = explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"])
+        _print_explicacao(exp_g)
         if args.detalhes:
             print(json.dumps(summary, indent=2, ensure_ascii=False))
 
+        wf_m = report.gate3_wf_metrics
+        g1_c = f"{'✅' if report.gate1_passed else '❌'} `{report.gate1_in_sample_pf:.2f}` (`{report.gate1_plateau_ratio_pct:.0f}%`)"
+        g2_c = f"{'✅' if report.gate2_passed else '❌'} `{report.gate2_p_value:.4f}`"
+        g3_c = (
+            f"{'✅' if report.gate3_passed else '❌'} PF `{report.gate3_wf_pf:.2f}` · "
+            f"`{wf_m['total_return_pct']:+.1f}%` vs `{wf_m['buy_and_hold_return_pct']:+.1f}%` · `{wf_m['closed_trades']}` tr"
+        )
+        g4_c = f"{'✅' if entry['bonferroni_wf_passed'] else '❌'} `{report.gate4_wf_p_value:.4f}` (`<{entry['bonferroni_wf_alpha']:.4f}`)"
+        ver_c = "🟢 APROVADA (PAPER)" if (report.overall_passed and entry["bonferroni_wf_passed"]) else "🔴 REJEITADA"
+        md_rows.append(f"| `{spec.name}` | {g1_c} | {g2_c} | {g3_c} | {g4_c} | {ver_c} |")
+
     dash = build_dashboard()
     print(f"\nDashboard HTML gerado em: {dash}")
+    if args.summary_md:
+        Path(args.summary_md).write_text("\n".join(md_rows) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
