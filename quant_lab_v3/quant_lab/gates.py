@@ -93,7 +93,7 @@ def optimize_on_slice(
 
     for params in strategy.param_grid:
         pos = strategy.signal_fn(ohlc, **params)
-        score = fast_profit_factor(close, pos, config)
+        score = fast_profit_factor(close, pos, config, ohlc["high"], ohlc["low"])
         results.append((params, score))
         if score > best_score:
             best_score = score
@@ -131,7 +131,7 @@ def run_walk_forward(
 
     oos_close = ohlc["close"][train_bars:]
     oos_pos = oos_positions[train_bars:]
-    pf = fast_profit_factor(oos_close, oos_pos, config)
+    pf = fast_profit_factor(oos_close, oos_pos, config, ohlc["high"][train_bars:], ohlc["low"][train_bars:])
     return oos_positions, pf
 
 
@@ -209,7 +209,8 @@ def run_four_gates(
     # Gate 3: Walk-Forward
     oos_positions, wf_pf = run_walk_forward(ohlc, strategy, config, train_bars, test_bars)
     wf_metrics, eq_curve, dd_curve = run_backtest_from_positions(
-        ohlc["close"][train_bars:], oos_positions[train_bars:], config, return_series=True
+        ohlc["close"][train_bars:], oos_positions[train_bars:], config, return_series=True,
+        high=ohlc["high"][train_bars:], low=ohlc["low"][train_bars:],
     )
     # Mínimo de trades fora da amostra: com poucos trades o PF é ruído (ex.: 4 trades passavam em série aleatória).
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Callable
+
+BRT = timezone(timedelta(hours=-3))  # Brasil não tem horário de verão desde 2019
 
 
 @dataclass
@@ -21,6 +24,7 @@ class PaperState:
     day_start_equity: float = 1000.0
     kill_switch_triggered: bool = False
     open_positions: dict[str, dict] | None = None
+    day: str = ""
 
     def __post_init__(self) -> None:
         if self.open_positions is None:
@@ -35,10 +39,12 @@ class PaperTrader:
         limits: RiskLimits = RiskLimits(),
         state_path: Path = Path("experiments/paper_state.json"),
         log_path: Path = Path("experiments/paper_log.jsonl"),
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.limits = limits
         self.state_path = state_path
         self.log_path = log_path
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.state = self._load_state()
 
     def _load_state(self) -> PaperState:
@@ -57,22 +63,49 @@ class PaperTrader:
         with self.log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(event, ensure_ascii=False) + "\n")
 
+    def marked_equity(self) -> float:
+        """Saldo incluindo o lucro/prejuízo das posições abertas, pelo último preço visto de cada uma."""
+        total = self.state.equity
+        for p in (self.state.open_positions or {}).values():
+            last = p.get("last_price", p["entry_price"])
+            total += p["notional"] * p["side"] * (last - p["entry_price"]) / p["entry_price"]
+        return total
+
+    def _roll_day(self) -> None:
+        """Na virada do dia (horário de Brasília) a trava diária reinicia."""
+        today = self.clock().astimezone(BRT).date().isoformat()
+        if self.state.day == today:
+            return
+        if self.state.day:
+            self.state.day_start_equity = round(self.marked_equity(), 2)
+            self.state.kill_switch_triggered = False
+            self._append_log({"event": "NEW_DAY", "day_start_equity": self.state.day_start_equity})
+        self.state.day = today
+        self._save_state()
+
     def check_kill_switch(self) -> bool:
-        daily_dd_pct = ((self.state.equity - self.state.day_start_equity) / self.state.day_start_equity) * 100.0
-        if daily_dd_pct <= -abs(self.limits.max_daily_loss_pct):
+        self._roll_day()
+        daily_dd_pct = ((self.marked_equity() - self.state.day_start_equity) / self.state.day_start_equity) * 100.0
+        if not self.state.kill_switch_triggered and daily_dd_pct <= -abs(self.limits.max_daily_loss_pct):
             self.state.kill_switch_triggered = True
             self._save_state()
             self._append_log({"event": "KILL_SWITCH_TRIGGERED", "daily_dd_pct": round(daily_dd_pct, 2)})
         return self.state.kill_switch_triggered
 
     def on_signal(self, symbol: str, target_side: float, price: float, fee_rate: float = 0.00045) -> dict:
-        """Processa um sinal (-1, 0, +1) respeitando kill switch e limite de posições."""
-        if self.check_kill_switch():
-            return {"status": "BLOCKED", "reason": "Kill switch diário acionado."}
+        """Processa um sinal (-1, 0, +1) respeitando kill switch e limite de posições.
 
+        Com o kill switch acionado, fechar posição continua permitido; só abrir é bloqueado.
+        """
+        if price <= 0:
+            raise ValueError("price precisa ser maior que zero.")
+        self._roll_day()  # antes de atualizar o preço: o saldo de abertura usa o último preço do dia anterior
         positions = self.state.open_positions
         assert positions is not None
         current = positions.get(symbol)
+        if current:
+            current["last_price"] = price
+        self.check_kill_switch()
 
         # Fecha posição existente se o sinal zerou ou inverteu
         realized_pnl = 0.0
@@ -103,6 +136,9 @@ class PaperTrader:
 
         # Abre nova posição se target_side != 0 e não estiver posicionado
         if target_side != 0.0 and symbol not in positions:
+            if self.state.kill_switch_triggered:
+                self._save_state()
+                return {"status": "BLOCKED", "reason": "Kill switch diário acionado."}
             if len(positions) >= self.limits.max_open_positions:
                 self._save_state()
                 return {"status": "SKIPPED", "reason": "Limite máximo de posições abertas atingido."}

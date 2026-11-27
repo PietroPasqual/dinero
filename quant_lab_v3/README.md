@@ -60,7 +60,7 @@ python cli.py batch --demo --is-perms 100 --wf-perms 50
 ```
 Abra `experiments/dashboard.html` no navegador. Depois teste em dados reais da Binance (sem API key):
 ```bash
-python cli.py gates --strategy donchian_long_only_spot --symbol BTCBRL --days 730   # usa no mínimo 1000/150 permutações
+python cli.py gates --strategy donchian_long_only_spot --symbol BTCBRL --days 730   # usa no mínimo 1000/150 permutações (o Gate 4 sobe sozinho conforme o ativo acumula testes)
 ```
 
 ### 3. Conectar ao Claude Opus 5.5 via MCP (Fase 2)

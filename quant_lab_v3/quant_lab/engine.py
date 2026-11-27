@@ -20,6 +20,12 @@ class BacktestConfig:
     interval: str = "4h"
     currency: str = "USDT"
 
+    def __post_init__(self) -> None:
+        if self.initial_capital <= 0:
+            raise ValueError("initial_capital precisa ser maior que zero.")
+        if not 0 < self.leverage <= 125:
+            raise ValueError("leverage precisa estar entre 0 (exclusivo) e 125.")
+
     @classmethod
     def for_market(
         cls,
@@ -83,17 +89,53 @@ class BacktestMetrics:
     closed_trades: int
     total_fees_pct: float
     total_funding_pct: float
+    liquidated: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+MAINTENANCE_MARGIN = 0.005      # margem de manutenção aproximada (0,5% do valor da posição)
+_LIQUIDATED_LOG_RETURN = -30.0  # saldo vai a praticamente zero sem gerar -inf nas métricas
+
+
+def _liquidation_bar(
+    close: np.ndarray,
+    pos_active: np.ndarray,
+    leverage: float,
+    high: np.ndarray,
+    low: np.ndarray,
+) -> int | None:
+    """Primeiro retorno em que o preço andou contra a entrada o bastante para liquidar a conta.
+
+    Modelo simplificado (todo o saldo como margem). Só se aplica com alavancagem acima de 1x.
+    """
+    if leverage <= 1.0:
+        return None
+    limit = 1.0 / leverage - MAINTENANCE_MARGIN
+    side, entry = 0.0, 0.0
+    for i, p in enumerate(pos_active):
+        if p != side:
+            side, entry = float(p), float(close[i])
+        if side == 0.0:
+            continue
+        adverse = (entry - low[i + 1]) / entry if side > 0 else (high[i + 1] - entry) / entry
+        if adverse >= limit:
+            return i
+    return None
 
 
 def compute_bar_returns(
     close: np.ndarray,
     positions: np.ndarray,
     config: BacktestConfig = BacktestConfig(),
+    high: np.ndarray | None = None,
+    low: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Calcula (bar_returns, bar_fees, bar_funding) sem look-ahead bias."""
+    """Calcula (bar_returns, bar_fees, bar_funding) sem look-ahead bias.
+
+    Com alavancagem, passe high/low para a liquidação considerar os pavios; sem eles usa o fechamento.
+    """
     if len(close) != len(positions) or len(close) < 2:
         raise ValueError("close e positions devem ter o mesmo tamanho (>= 2).")
 
@@ -112,6 +154,14 @@ def compute_bar_returns(
     bar_funding = np.abs(pos_active) * config.leverage * funding_per_bar
 
     bar_returns = pos_active * config.leverage * log_ret - bar_fees - bar_funding
+
+    liq = _liquidation_bar(
+        close, pos_active, config.leverage, close if high is None else high, close if low is None else low
+    )
+    if liq is not None:
+        bar_returns[liq] = _LIQUIDATED_LOG_RETURN
+        for series in (bar_returns, bar_fees, bar_funding):
+            series[liq + 1 :] = 0.0
     return bar_returns, bar_fees, bar_funding
 
 
@@ -120,9 +170,11 @@ def run_backtest_from_positions(
     positions: np.ndarray,
     config: BacktestConfig = BacktestConfig(),
     return_series: bool = False,
+    high: np.ndarray | None = None,
+    low: np.ndarray | None = None,
 ) -> BacktestMetrics | tuple[BacktestMetrics, np.ndarray, np.ndarray]:
     """Executa backtest determinístico com benchmark Buy & Hold e opcionalmente retorna curvas."""
-    bar_returns, bar_fees, bar_funding = compute_bar_returns(close, positions, config)
+    bar_returns, bar_fees, bar_funding = compute_bar_returns(close, positions, config, high, low)
 
     cum_log = np.cumsum(bar_returns)
     equity = config.initial_capital * np.exp(cum_log)
@@ -142,7 +194,8 @@ def run_backtest_from_positions(
 
     bars_per_year = INTERVAL_BARS_PER_YEAR.get(config.interval, 2190)
     years = max(len(bar_returns) / bars_per_year, 1e-6)
-    cagr_pct = ((final_capital / config.initial_capital) ** (1.0 / years) - 1.0) * 100.0 if final_capital > 0 else -100.0
+    # Em log e com teto: anualizar um período curto com ganho grande estourava o float.
+    cagr_pct = (float(np.exp(min(float(cum_log[-1]) / years, 50.0))) - 1.0) * 100.0
 
     mean = float(np.mean(bar_returns))
     std = float(np.std(bar_returns, ddof=1)) if len(bar_returns) > 1 else 0.0
@@ -161,10 +214,15 @@ def run_backtest_from_positions(
     else:
         profit_factor = 99.99 if gross_profit > 0 else 0.0
 
-    pos_active = positions[:-1].astype(float)
+    pos_active = positions[:-1].astype(float)  # astype copia: não altera o array do chamador
+    liq = _liquidation_bar(
+        close, pos_active, config.leverage, close if high is None else high, close if low is None else low
+    )
+    if liq is not None:
+        pos_active[liq + 1 :] = 0.0
     exposure_pct = float(np.mean(pos_active != 0.0)) * 100.0
 
-    trade_returns = _extract_trade_returns(pos_active, bar_returns)
+    trade_returns = _extract_trade_returns(pos_active, bar_returns, bar_fees)
     closed_trades = len(trade_returns)
     win_rate = float(np.mean(trade_returns > 0)) * 100.0 if closed_trades > 0 else 0.0
 
@@ -185,6 +243,7 @@ def run_backtest_from_positions(
         closed_trades=closed_trades,
         total_fees_pct=round(float(np.sum(bar_fees)) * 100.0, 2),
         total_funding_pct=round(float(np.sum(bar_funding)) * 100.0, 2),
+        liquidated=liq is not None,
     )
 
     if return_series:
@@ -196,9 +255,11 @@ def fast_profit_factor(
     close: np.ndarray,
     positions: np.ndarray,
     config: BacktestConfig = BacktestConfig(),
+    high: np.ndarray | None = None,
+    low: np.ndarray | None = None,
 ) -> float:
     """Versão enxuta para loops de otimização e testes de permutação."""
-    bar_returns, _, _ = compute_bar_returns(close, positions, config)
+    bar_returns, _, _ = compute_bar_returns(close, positions, config, high, low)
     gross_profit = float(np.sum(bar_returns[bar_returns > 0]))
     gross_loss = float(np.abs(np.sum(bar_returns[bar_returns < 0])))
     if gross_loss <= 1e-12:
@@ -216,23 +277,27 @@ def df_to_ohlc(df: pd.DataFrame) -> dict[str, np.ndarray]:
     }
 
 
-def _extract_trade_returns(pos_active: np.ndarray, bar_returns: np.ndarray) -> np.ndarray:
+def _extract_trade_returns(pos_active: np.ndarray, bar_returns: np.ndarray, bar_fees: np.ndarray) -> np.ndarray:
+    """Retorno de cada operação, já com as taxas de entrada e de saída."""
     trades: list[float] = []
     acc = 0.0
     in_pos = 0.0
-    for p, r in zip(pos_active, bar_returns):
+    for p, r, fee in zip(pos_active, bar_returns, bar_fees):
         if p == 0.0:
             if in_pos != 0.0:
-                trades.append(acc)
+                trades.append(acc + r)  # barra zerada: r é só a taxa de saída
                 acc = 0.0
                 in_pos = 0.0
         elif p == in_pos:
             acc += r
         else:
+            exit_fee = 0.0
             if in_pos != 0.0:
-                trades.append(acc)
+                # Inversão: a parte da taxa que fecha a posição antiga pertence a ela.
+                exit_fee = fee * min(1.0, abs(in_pos) / abs(p - in_pos))
+                trades.append(acc - exit_fee)
             in_pos = p
-            acc = r
+            acc = r + exit_fee
     if in_pos != 0.0:
         trades.append(acc)
     return np.array(trades, dtype=float)

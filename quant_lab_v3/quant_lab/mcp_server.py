@@ -32,7 +32,7 @@ from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_posit
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario as _glossario
 from quant_lab.freqtrade_bridge import FreqtradeReadOnlyBridge
 from quant_lab.gates import optimize_on_slice, run_four_gates
-from quant_lab.journal import load_experiments, log_experiment
+from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
 from quant_lab.strategies import STRATEGIES, get_strategy
 
 mcp = FastMCP("quant-lab-v3")
@@ -101,7 +101,7 @@ def run_backtest(
     cfg = BacktestConfig.for_market(
         market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
     )
-    metrics = run_backtest_from_positions(ohlc["close"], pos, cfg)
+    metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"])
     return json.dumps(
         {
             "explicacao_simples": explain_backtest(metrics.to_dict(), initial_capital=initial_capital),
@@ -170,7 +170,7 @@ def run_validation_gates(
     )
     if not demo:
         is_perms = max(is_perms, MIN_IS_PERMS_REAL)
-        wf_perms = max(wf_perms, MIN_WF_PERMS_REAL)
+        wf_perms = max(wf_perms, min_wf_perms_for_next_test(label, floor=MIN_WF_PERMS_REAL))
     report = run_four_gates(ohlc=ohlc, strategy=spec, config=cfg, is_perms=is_perms, wf_perms=wf_perms)
     entry = log_experiment(label, interval, report)
     dash_path = build_dashboard()

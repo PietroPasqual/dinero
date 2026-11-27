@@ -30,6 +30,18 @@ def asset_key(symbol: str) -> str:
     return sym
 
 
+def min_wf_perms_for_next_test(symbol: str, journal_path: Path = DEFAULT_JOURNAL, floor: int = 150) -> int:
+    """Permutações mínimas no Gate 4 para o próximo teste do ativo conseguir passar no Bonferroni.
+
+    O menor p-value possível é 1/(n+1) e a régua do k-ésimo teste é 0,05/k. Com n fixo, a partir
+    de certo k a aprovação vira matematicamente impossível. n = 40*k deixa o p mínimo em cerca de
+    metade da régua.
+    """
+    key = asset_key(symbol)
+    k = sum(1 for row in load_experiments(journal_path) if asset_key(row.get("symbol", "")) == key) + 1
+    return max(floor, 40 * k)
+
+
 def log_experiment(
     symbol: str,
     interval: str,

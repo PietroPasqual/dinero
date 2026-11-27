@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
+import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 from quant_lab.brl_ledger import BrlLedger
-from quant_lab.data_loader import generate_demo_data
+from quant_lab.data_loader import fetch_binance_klines, generate_demo_data
 from quant_lab.decision_gate import (
     AutonomyLevel,
+    DecisionResult,
     check_signal,
     guard_action,
     review_trade,
@@ -22,7 +26,7 @@ from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_posit
 from quant_lab.freqtrade_bridge import FreqtradeConfig, FreqtradeReadOnlyBridge
 from quant_lab.gates import permute_ohlc_bars, run_four_gates
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
-from quant_lab.journal import asset_key
+from quant_lab.journal import asset_key, min_wf_perms_for_next_test
 from quant_lab.paper_trader import PaperTrader, RiskLimits
 from quant_lab.strategies import STRATEGIES
 
@@ -163,6 +167,105 @@ class TestQuantLabV3(unittest.TestCase):
         self.assertEqual(asset_key("BTCBRL-SPOT"), "BTC")
         self.assertEqual(asset_key("SOLBRL-SPOT"), "SOL")
         self.assertNotEqual(asset_key("DEMO(BTCUSDT)"), "BTC")
+
+
+class TestRegressoes(unittest.TestCase):
+    def test_bonferroni_continua_alcancavel_com_muitos_testes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "j.jsonl"
+            for anteriores in (0, 3, 7, 8, 50, 150):
+                journal.write_text('{"symbol": "BTCBRL-SPOT"}\n' * anteriores, encoding="utf-8")
+                n = min_wf_perms_for_next_test("BTCUSDT", journal)
+                self.assertGreaterEqual(n, 150)
+                self.assertLess(round(1 / (n + 1), 4), round(0.05 / (anteriores + 1), 5))
+
+    def test_alavancagem_liquida_pelo_pavio_e_spot_nao(self) -> None:
+        close = np.array([100.0, 100.0, 100.0, 130.0, 130.0])
+        low = np.array([100.0, 100.0, 80.0, 100.0, 130.0])
+        pos = np.ones(5)
+        alav = run_backtest_from_positions(close, pos, BacktestConfig(leverage=10.0), high=close, low=low)
+        self.assertTrue(alav.liquidated)
+        self.assertEqual(alav.final_capital, 0.0)
+        self.assertIn("LIQUIDADA", explain_backtest(alav.to_dict())["resumo"])
+        spot = run_backtest_from_positions(close, pos, BacktestConfig(), high=close, low=low)
+        self.assertFalse(spot.liquidated)
+        self.assertGreater(spot.final_capital, 1000.0)
+        vendido = run_backtest_from_positions(
+            np.array([100.0, 112.0, 90.0]), -np.ones(3), BacktestConfig(leverage=10.0)
+        )
+        self.assertTrue(vendido.liquidated)
+
+    def test_taxa_de_saida_conta_na_taxa_de_acerto(self) -> None:
+        close = np.array([100.0, 100.0, 100.2, 100.2, 100.2])
+        m = run_backtest_from_positions(close, np.array([0, 1.0, 0, 0, 0]), BacktestConfig.for_market("spot_brl"))
+        self.assertEqual((m.closed_trades, m.win_rate_pct), (1, 0.0))
+        inversao = run_backtest_from_positions(
+            np.array([100.0, 100.2, 100.2, 100.2]), np.array([1.0, -1.0, 0, 0]), BacktestConfig.for_market("spot_brl")
+        )
+        self.assertEqual((inversao.closed_trades, inversao.win_rate_pct), (2, 0.0))
+
+    def test_configuracao_invalida_e_serie_curta(self) -> None:
+        for kwargs in ({"initial_capital": 0}, {"initial_capital": -1}, {"leverage": 0}, {"leverage": 500}):
+            with self.assertRaises(ValueError):
+                BacktestConfig(**kwargs)
+        run_backtest_from_positions(np.array([100.0, 200.0]), np.ones(2))  # não pode estourar o CAGR
+
+    def test_paper_trader_fecha_apos_kill_switch_e_reinicia_no_dia_seguinte(self) -> None:
+        agora = [datetime(2026, 11, 20, 12, tzinfo=timezone.utc)]
+        with tempfile.TemporaryDirectory() as tmp:
+            t = PaperTrader(state_path=Path(tmp) / "s.json", log_path=Path(tmp) / "l.jsonl", clock=lambda: agora[0])
+            t.on_signal("BTC", 1.0, 100.0)
+            t.on_signal("ETH", 1.0, 100.0)
+            self.assertEqual(t.on_signal("BTC", 0.0, 50.0)["status"], "CLOSED_AND_HALTED")
+            self.assertEqual(t.on_signal("SOL", 1.0, 10.0)["status"], "BLOCKED")
+            self.assertEqual(t.on_signal("ETH", 0.0, 100.0)["status"], "CLOSED_AND_HALTED")
+            self.assertEqual(t.state.open_positions, {})
+            agora[0] = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+            self.assertEqual(t.on_signal("SOL", 1.0, 10.0)["status"], "OK")
+
+    def test_paper_trader_considera_perda_aberta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = PaperTrader(state_path=Path(tmp) / "s.json", log_path=Path(tmp) / "l.jsonl")
+            t.on_signal("BTC", 1.0, 100.0)
+            t.on_signal("BTC", 1.0, 1.0)
+            self.assertTrue(t.state.kill_switch_triggered)
+            self.assertEqual(t.on_signal("ETH", 1.0, 10.0)["status"], "BLOCKED")
+
+    def test_ledger_recusa_venda_sem_saldo_e_usa_mes_de_brasilia(self) -> None:
+        brt = timezone(timedelta(hours=-3))
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = BrlLedger(log_path=Path(tmp) / "brl.jsonl")
+            with self.assertRaises(ValueError):
+                ledger.record_sell("BTCBRL", 1, 100.0)
+            ledger.record_buy("BTCBRL", 1, 100.0)
+            with self.assertRaises(ValueError):
+                ledger.record_sell("BTCBRL", 2, 100.0)
+            with self.assertRaises(ValueError):
+                ledger.record_buy("BTCBRL", -1, 100.0)
+            noite = datetime(2026, 10, 31, 22, tzinfo=brt).astimezone(timezone.utc)
+            self.assertEqual(ledger.record_sell("BTCBRL", 1, 100.0, when=noite)["month"], "2026-10")
+
+    def test_gate_whitelist_vazia_e_backend_remoto_nao_afrouxa(self) -> None:
+        self.assertEqual(check_signal("X", "long", [], True, ["a", "b"], []).decision, "reject")
+        aceita = DecisionResult("accept", 1.0, "typesafe_jev", "", ("accept", "verify_more", "reject"))
+        with mock.patch("quant_lab.decision_gate._try_remote_jev", return_value=aceita):
+            self.assertEqual(check_signal("X", "long", ["BTC"], True, ["a", "b"], []).decision, "reject")
+            self.assertEqual(check_signal("BTC", "long", ["BTC"], False, ["a", "b"], []).decision, "reject")
+            self.assertEqual(check_signal("BTC", "long", ["BTC"], True, ["a"], []).decision, "verify_more")
+        rigida = DecisionResult("reject", 1.0, "typesafe_jev", "", ("accept", "verify_more", "reject"))
+        with mock.patch("quant_lab.decision_gate._try_remote_jev", return_value=rigida):
+            self.assertEqual(check_signal("BTC", "long", ["BTC"], True, ["a", "b"], []).decision, "reject")
+
+    def test_candle_em_formacao_e_descartado(self) -> None:
+        agora = int(time.time() * 1000)
+        passo = 4 * 60 * 60 * 1000
+        linhas = [[agora - passo * 2, 1, 1, 1, 1, 1, agora - passo - 1, 0, 0, 0, 0, 0],
+                  [agora - passo, 1, 1, 1, 1, 1, agora + passo, 0, 0, 0, 0, 0]]
+        resposta = mock.MagicMock()
+        resposta.__enter__.return_value.read.return_value = json.dumps(linhas).encode()
+        with mock.patch("urllib.request.urlopen", return_value=resposta):
+            df = fetch_binance_klines("BTCBRL", "4h", 2, market="spot", cache_dir=None)
+        self.assertEqual(len(df), 1)
 
 
 def _fake_report(**over) -> dict:

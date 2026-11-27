@@ -7,8 +7,23 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+BRT = timezone(timedelta(hours=-3))  # Brasil não tem horário de verão desde 2019
+
+
+def _stamp(when: datetime | None) -> tuple[str, str]:
+    """(timestamp em UTC, mês no horário de Brasília). Data sem fuso é tratada como Brasília."""
+    when = when or datetime.now(timezone.utc)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=BRT)
+    return when.astimezone(timezone.utc).isoformat(), when.astimezone(BRT).strftime("%Y-%m")
+
+
+def _validate(qty: float, price_brl: float, fee_brl: float) -> None:
+    if qty <= 0 or price_brl <= 0 or fee_brl < 0:
+        raise ValueError("qty e price_brl precisam ser maiores que zero e fee_brl não pode ser negativa.")
 
 
 @dataclass
@@ -66,10 +81,11 @@ class BrlLedger:
         fee_brl: float = 0.0,
         when: datetime | None = None,
     ) -> dict:
-        ts = (when or datetime.now(timezone.utc)).isoformat()
+        _validate(qty, price_brl, fee_brl)
+        ts, month = _stamp(when)
         row = {
             "timestamp_utc": ts,
-            "month": ts[:7],
+            "month": month,
             "symbol": symbol.upper(),
             "side": "BUY",
             "qty": round(qty, 8),
@@ -89,14 +105,17 @@ class BrlLedger:
         when: datetime | None = None,
     ) -> dict:
         sym = symbol.upper()
+        _validate(qty, price_brl, fee_brl)
         cur = self.positions().get(sym, AssetPosition())
+        if qty > cur.qty + 1e-8:
+            raise ValueError(f"Venda de {qty} {sym} maior que o saldo registrado ({cur.qty}). Registre a compra antes.")
         cost_basis = qty * cur.avg_cost_brl
         gross = qty * price_brl
         realized_pnl = gross - fee_brl - cost_basis
-        ts = (when or datetime.now(timezone.utc)).isoformat()
+        ts, month = _stamp(when)
         row = {
             "timestamp_utc": ts,
-            "month": ts[:7],
+            "month": month,
             "symbol": sym,
             "side": "SELL",
             "qty": round(qty, 8),

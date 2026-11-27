@@ -127,6 +127,9 @@ def fetch_binance_klines(
         if len(batch) < 1000:
             break
 
+    # Índice 6 = close_time. Descarta o candle ainda em formação, cujo preço continua mudando.
+    rows = [r for r in rows if int(r[6]) < end_ms]
+
     if not rows:
         raise RuntimeError(f"Nenhum candle retornado para {symbol_up} ({interval}).")
 
