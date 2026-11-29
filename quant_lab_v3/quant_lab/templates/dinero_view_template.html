@@ -1316,6 +1316,13 @@ body.light-theme .plain-verdict {
 
 <script>
 const EMBEDDED_DATA = __EMBEDDED_DATA__;
+(function marcarFonteDeDados() {
+  const el = document.getElementById('csvStatus');
+  if (!el) return;
+  el.textContent = EMBEDDED_DATA.dataSourceMode === 'live'
+    ? 'Usando dados atualizados (validacao/live · Binance, BCB e B3 · último dia com PTAX/Selic publicado).'
+    : 'Usando base congelada oficial (05/12/2024 a 27/11/2026 · 723 barras).';
+})();
 
 // ── State ──────────────────────────────────────────────────────────
 const state = {

@@ -88,6 +88,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dinero-daily-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   quant-lab:
     runs-on: ubuntu-latest
@@ -151,7 +155,9 @@ jobs:
 
       - name: Atualizar Dinero View (docs/index.html e experiments/dinero_view.html)
         run: |
-          python cli.py atualizar-dados --days 730 || true
+          if ! python cli.py atualizar-dados --days 730; then
+            echo "::warning title=Dados não atualizados::atualizar-dados falhou; o site usa a última base disponível."
+          fi
           python cli.py grafico --out experiments/dinero_view.html
           python cli.py grafico --out ../docs/index.html
 
@@ -161,11 +167,22 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet docs/index.html; then
-            git add docs/index.html
-            git commit -m "chore: atualiza Dinero View (docs/index.html) automaticamente"
-            git push
+          if git diff --quiet docs/index.html; then
+            echo "docs/index.html sem mudanças; nada a publicar."
+            exit 0
           fi
+          git add docs/index.html
+          git commit -m "chore: atualiza Dinero View (docs/index.html) automaticamente"
+          for tentativa in 1 2 3; do
+            if git pull --rebase --autostash -q origin main && git push origin HEAD:main; then
+              echo "Publicado na main (tentativa $tentativa)."
+              exit 0
+            fi
+            echo "::warning::Push falhou (tentativa $tentativa); tentando novamente."
+            sleep $((tentativa * 10))
+          done
+          echo "::error::Não foi possível publicar docs/index.html na main."
+          exit 1
 
       - name: Publicar resumo legível no celular (Job Summary)
         run: |
