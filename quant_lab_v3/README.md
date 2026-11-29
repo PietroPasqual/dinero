@@ -1,5 +1,7 @@
 # Quant Lab v3 — Pesquisa 4-Gates + Desk Bridge Read-Only (Freqtrade) + Decision Gates para Claude Opus 5.5
 
+[Guia de uso em português e validação com BTC/BRL](GUIA.md) · [Pesquisa de câmbio, juros e estratégias Spot](PESQUISA-BRL.md)
+
 Une o melhor dos dois mundos:
 - **Pesquisa rigorosa (custo zero local):** motor determinístico com taxas, slippage e *funding rate*, 4 estratégias OHLC, permutação OHLC completa (4 Gates), diário anti-p-hacking (Bonferroni) e dashboard HTML automático.
 - **Operação segura (Desk-in-a-Box para Opus 5.5):** ponte estritamente *read-only* para o Freqtrade em `dry_run` (`127.0.0.1`), camada de decisão tipada (local gratuita agora, compatível com TypeSafe Jev depois) e política de autonomia em 5 níveis (0–4).
@@ -82,3 +84,12 @@ Cole o conteúdo de `prompts/opus_5_5_desk.md` como instrução da sessão no Cl
    export FREQTRADE_PASSWORD="sua-senha-forte"
    ```
 3. (Opcional) Se um dia quiser plugar o **TypeSafe Jev** na camada de decisão tipada, basta definir `TYPESAFE_API_KEY` e `TYPESAFE_API_URL` no ambiente — sem alterar nenhuma linha de código.
+
+## Paradigma Brasileiro (v4-BR — Base CDI/Selic & Multi-Ativo)
+
+O Dinero agora modela o custo de oportunidade brasileiro diretamente no motor (`--market brasil_cdi`) e valida carteiras multi-ativo (`CDI + Dólar + BTC`) e cinco novas estratégias fracionárias sobre caixa remunerado a Selic/CDI. Veja a análise completa em [VALIDACAO-BRASIL.md](VALIDACAO-BRASIL.md).
+
+```bash
+python cli.py brasil
+python cli.py backtest --demo --market brasil_cdi --strategy vol_target_cdi_br --interval 1d
+```

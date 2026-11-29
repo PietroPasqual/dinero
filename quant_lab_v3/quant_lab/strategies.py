@@ -442,6 +442,35 @@ def orderflow_absorption_uptrend_spot_positions(
     return pos
 
 
+def momentum_banda_spot_positions(ohlc: dict[str, np.ndarray], lookback: int = 180) -> np.ndarray:
+    """Busca persistência do retorno com uma banda de 1% para reduzir trocas em mercados laterais."""
+    close = ohlc["close"]
+    if lookback < 1:
+        raise ValueError("lookback deve ser positivo")
+    pos = np.zeros(len(close), dtype=float)
+    if len(close) <= lookback + 1:
+        return pos
+    # O fechamento t só pode mudar a posição a partir da barra t+1.
+    recent = close[lookback:-1]
+    base = close[:len(recent)]
+    pos[lookback + 1:] = _latch_long_only(recent > 1.01 * base, recent < 0.99 * base, 0)
+    return pos
+
+
+def media_longa_spot_positions(ohlc: dict[str, np.ndarray], lookback: int = 200) -> np.ndarray:
+    """Busca reduzir quedas prolongadas ficando em reais após o preço cruzar abaixo da média."""
+    close = ohlc["close"]
+    if lookback < 1:
+        raise ValueError("lookback deve ser positivo")
+    pos = np.zeros(len(close), dtype=float)
+    if len(close) <= lookback:
+        return pos
+    prior_close = close[:-1]
+    sma = pd.Series(prior_close).rolling(lookback).mean().to_numpy()
+    pos[1:] = _latch_long_only(prior_close > sma, prior_close < sma, lookback - 1)
+    return pos
+
+
 def ema_er_regime_positions(
     ohlc: dict[str, np.ndarray],
     fast: int = 16,
@@ -471,6 +500,178 @@ def ema_er_regime_positions(
     return pos
 
 
+
+# ── Estratégias do Paradigma Brasileiro (Base CDI/Selic + Alocação Fracionária) ──
+
+
+def vol_target_cdi_br_positions(
+    ohlc: dict[str, np.ndarray],
+    trend_ema: int = 100,
+    vol_window: int = 20,
+    target_vol_pct: float = 12.0,
+    max_weight: float = 0.50,
+    deadband: float = 0.05,
+) -> np.ndarray:
+    """Paradigma Multimercado Quant BR: aloca peso contínuo `target_vol / vol_realizada` (até max_weight)
+    somente acima da EMA macro; o restante `(1 - w)` permanece remunerado em CDI/Selic.
+    """
+    close = ohlc["close"]
+    n = len(close)
+    warmup = max(trend_ema, vol_window + 1)
+    pos = np.zeros(n, dtype=float)
+    if warmup >= n or vol_window < 2:
+        return pos
+
+    macro = _ema(close, trend_ema)
+    log_ret = np.zeros(n, dtype=float)
+    log_ret[1:] = np.log(np.maximum(close[1:], 1e-12) / np.maximum(close[:-1], 1e-12))
+    vol_daily = _rolling_std(log_ret, vol_window)
+    ann_vol = vol_daily * np.sqrt(365.0)
+    target_vol = target_vol_pct / 100.0
+
+    current = 0.0
+    for i in range(warmup, n):
+        if close[i] > macro[i] and ann_vol[i] > 1e-6:
+            desired = min(max_weight, target_vol / max(ann_vol[i], 0.05))
+        else:
+            desired = 0.0
+        if desired == 0.0:
+            current = 0.0
+        elif current == 0.0 or abs(desired - current) >= deadband:
+            current = round(float(desired), 4)
+        pos[i] = current
+    return pos
+
+
+def dual_momentum_cdi_br_positions(
+    ohlc: dict[str, np.ndarray],
+    lookback: int = 120,
+    cdi_annual_pct: float = 14.1,
+    hurdle_pct: float = 2.0,
+    max_weight: float = 0.50,
+) -> np.ndarray:
+    """Dual Momentum Tropicalizado (Hurdle CDI): só entra no ativo (até max_weight) quando seu retorno
+    na janela supera o CDI acumulado no mesmo prazo + margem de segurança; senão fica 100% no CDI.
+    """
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    if lookback < 5 or lookback >= n:
+        return pos
+
+    cdi_window = (1.0 + cdi_annual_pct / 100.0) ** (lookback / 365.0) - 1.0
+    enter_thr = cdi_window + (hurdle_pct / 100.0)
+    exit_thr = cdi_window - (hurdle_pct / 200.0)
+
+    ret_lb = np.zeros(n, dtype=float)
+    ret_lb[lookback:] = close[lookback:] / np.maximum(close[:-lookback], 1e-12) - 1.0
+    enter = ret_lb > enter_thr
+    exit_ = ret_lb < exit_thr
+    raw = _latch_long_only(enter, exit_, lookback)
+    return raw * float(max_weight)
+
+
+def core_satelite_br_positions(
+    ohlc: dict[str, np.ndarray],
+    target_weight: float = 0.20,
+    band_pct: float = 0.05,
+    panic_ema: int = 180,
+) -> np.ndarray:
+    """Core-Satellite / Barbell Brasileiro: mantém núcleo estrutural em CDI (ex.: 80%) e satélite de risco
+    com rebalanceamento por banda (corta giro) + freio de emergência em colapso severo abaixo da EMA longa.
+    """
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    if panic_ema >= n or target_weight <= 0.0:
+        return pos
+
+    macro = _ema(close, panic_ema)
+    current = 0.0
+    for i in range(panic_ema, n):
+        if close[i] < macro[i] * 0.88:
+            # Freio de proteção patrimonial em bear market profundo: volta para 100% CDI
+            current = 0.0
+        elif close[i] > macro[i] * 0.94:
+            if current == 0.0:
+                current = float(target_weight)
+            else:
+                # Estima deriva do peso pelo retorno da barra anterior para decidir rebalanceamento
+                r = close[i] / max(close[i - 1], 1e-12) - 1.0
+                drifted = (current * (1.0 + r)) / max(1.0 + current * r, 1e-12)
+                if abs(drifted - target_weight) >= band_pct:
+                    current = float(target_weight)
+        pos[i] = current
+    return pos
+
+
+def cppi_piso_cdi_br_positions(
+    ohlc: dict[str, np.ndarray],
+    floor_pct: float = 0.92,
+    multiplier: float = 2.0,
+    max_weight: float = 0.40,
+    deadband: float = 0.03,
+) -> np.ndarray:
+    """CPPI Brasileiro (Seguro de Piso sobre Selic): preserva um piso móvel (ex.: 92% do pico) e aloca
+    `multiplier * colchão` no ativo de risco. Se o ativo cai, a exposição encolhe suavemente até 0% (100% CDI).
+    """
+    close = ohlc["close"]
+    n = len(close)
+    pos = np.zeros(n, dtype=float)
+    warmup = 20
+    if warmup >= n:
+        return pos
+
+    eq = 1.0
+    peak = 1.0
+    current = 0.0
+    cdi_bar = (1.141 ** (1.0 / 365.0)) - 1.0
+    for i in range(warmup, n):
+        if i > warmup:
+            r_asset = close[i] / max(close[i - 1], 1e-12) - 1.0
+            eq *= max(1.0 + current * r_asset + (1.0 - current) * cdi_bar, 1e-6)
+            if eq > peak:
+                peak = eq
+        floor = peak * floor_pct
+        cushion = max(0.0, (eq - floor) / max(eq, 1e-12))
+        desired = min(max_weight, multiplier * cushion)
+        if desired < 0.01:
+            desired = 0.0
+        if desired == 0.0 or current == 0.0 or abs(desired - current) >= deadband:
+            current = round(float(desired), 4)
+        pos[i] = current
+    return pos
+
+
+def reversao_cdi_br_positions(
+    ohlc: dict[str, np.ndarray],
+    z_window: int = 20,
+    z_entry: float = -1.8,
+    z_exit: float = 0.2,
+    tranche: float = 0.35,
+    macro_ema: int = 120,
+) -> np.ndarray:
+    """Contrarian / Compra de Pânico sobre Caixa CDI: fica 100% em CDI quase o tempo todo e desloca uma
+    tranche controlada apenas em sobrevenda estatística (Z-score causal), retornando rápido ao CDI.
+    """
+    close = ohlc["close"]
+    n = len(close)
+    warmup = max(z_window, macro_ema)
+    pos = np.zeros(n, dtype=float)
+    if z_window < 5 or warmup >= n:
+        return pos
+
+    sma = pd.Series(close, dtype=float).rolling(z_window).mean().to_numpy()
+    std = _rolling_std(close, z_window)
+    macro = _ema(close, macro_ema)
+    z = np.where(std > 1e-12, (close - sma) / np.maximum(std, 1e-12), 0.0)
+
+    enter = (z <= z_entry) & (close >= macro * 0.85)
+    exit_ = (z >= z_exit) | (close < macro * 0.80)
+    raw = _latch_long_only(enter, exit_, warmup)
+    return raw * float(tranche)
+
+
 @dataclass(frozen=True)
 class StrategySpec:
     name: str
@@ -480,9 +681,101 @@ class StrategySpec:
     default_params: dict
     param_grid: list[dict]
     spot_compatible: bool = False
+    paradigm: str = "global_timing"
 
 
 STRATEGIES: dict[str, StrategySpec] = {
+    "vol_target_cdi_br": StrategySpec(
+        name="vol_target_cdi_br",
+        family="brasil_vol_target",
+        description="Multimercado Quant BR: peso contínuo por alvo de volatilidade acima da EMA macro; caixa restante rende CDI.",
+        signal_fn=vol_target_cdi_br_positions,
+        default_params={"trend_ema": 100, "vol_window": 20, "target_vol_pct": 12.0, "max_weight": 0.50, "deadband": 0.05},
+        param_grid=[
+            {"trend_ema": te, "vol_window": 20, "target_vol_pct": tv, "max_weight": mw, "deadband": 0.05}
+            for te in (60, 100, 160)
+            for tv in (8.0, 12.0, 18.0)
+            for mw in (0.35, 0.50)
+        ],
+        spot_compatible=True,
+        paradigm="brasil_cdi",
+    ),
+    "dual_momentum_cdi_br": StrategySpec(
+        name="dual_momentum_cdi_br",
+        family="brasil_dual_momentum",
+        description="Dual Momentum BR (Hurdle CDI): só entra se o ativo bater o CDI acumulado na janela + margem; senão 100% CDI.",
+        signal_fn=dual_momentum_cdi_br_positions,
+        default_params={"lookback": 120, "cdi_annual_pct": 14.1, "hurdle_pct": 2.0, "max_weight": 0.50},
+        param_grid=[
+            {"lookback": lb, "cdi_annual_pct": 14.1, "hurdle_pct": h, "max_weight": mw}
+            for lb in (60, 120, 180)
+            for h in (1.0, 2.0, 4.0)
+            for mw in (0.35, 0.50, 1.0)
+        ],
+        spot_compatible=True,
+        paradigm="brasil_cdi",
+    ),
+    "core_satelite_br": StrategySpec(
+        name="core_satelite_br",
+        family="brasil_alocacao",
+        description="Core-Satellite / Barbell BR: núcleo estrutural em CDI + satélite de risco com rebalanceamento por banda e freio macro.",
+        signal_fn=core_satelite_br_positions,
+        default_params={"target_weight": 0.20, "band_pct": 0.05, "panic_ema": 180},
+        param_grid=[
+            {"target_weight": tw, "band_pct": 0.05, "panic_ema": pe}
+            for tw in (0.10, 0.20, 0.30)
+            for pe in (120, 180, 240)
+        ],
+        spot_compatible=True,
+        paradigm="brasil_cdi",
+    ),
+    "cppi_piso_cdi_br": StrategySpec(
+        name="cppi_piso_cdi_br",
+        family="brasil_protecao",
+        description="CPPI Brasileiro: protege piso móvel do patrimônio na Selic e aloca apenas o colchão excedente no ativo de risco.",
+        signal_fn=cppi_piso_cdi_br_positions,
+        default_params={"floor_pct": 0.92, "multiplier": 2.0, "max_weight": 0.40, "deadband": 0.03},
+        param_grid=[
+            {"floor_pct": fp, "multiplier": m, "max_weight": 0.40, "deadband": 0.03}
+            for fp in (0.90, 0.92, 0.95)
+            for m in (1.5, 2.0, 3.0)
+        ],
+        spot_compatible=True,
+        paradigm="brasil_cdi",
+    ),
+    "reversao_cdi_br": StrategySpec(
+        name="reversao_cdi_br",
+        family="brasil_contrarian",
+        description="Contrarian sobre Caixa CDI: fica 100% em CDI e só aloca tranche fracionária em quedas extremas (Z-score).",
+        signal_fn=reversao_cdi_br_positions,
+        default_params={"z_window": 20, "z_entry": -1.8, "z_exit": 0.2, "tranche": 0.35, "macro_ema": 120},
+        param_grid=[
+            {"z_window": zw, "z_entry": ze, "z_exit": 0.2, "tranche": tr, "macro_ema": 120}
+            for zw in (15, 20, 30)
+            for ze in (-1.5, -1.8, -2.2)
+            for tr in (0.25, 0.35)
+        ],
+        spot_compatible=True,
+        paradigm="brasil_cdi",
+    ),
+    "momentum_banda_spot": StrategySpec(
+        name="momentum_banda_spot",
+        family="spot_brl",
+        description="Segue o retorno acumulado com banda de ±1% para reduzir trocas perto de zero.",
+        signal_fn=momentum_banda_spot_positions,
+        default_params={"lookback": 180},
+        param_grid=[{"lookback": n} for n in (90, 180, 365)],
+        spot_compatible=True,
+    ),
+    "media_longa_spot": StrategySpec(
+        name="media_longa_spot",
+        family="spot_brl",
+        description="Alterna entre o ativo e o caixa pela média simples longa para reduzir quedas persistentes.",
+        signal_fn=media_longa_spot_positions,
+        default_params={"lookback": 200},
+        param_grid=[{"lookback": n} for n in (150, 200, 250)],
+        spot_compatible=True,
+    ),
     "donchian_long_only_spot": StrategySpec(
         name="donchian_long_only_spot",
         family="spot_brl",
@@ -650,7 +943,10 @@ STRATEGIES: dict[str, StrategySpec] = {
 }
 
 
-def get_strategy(name: str) -> StrategySpec:
+def get_strategy(name: str, market: str | None = None) -> StrategySpec:
     if name not in STRATEGIES:
         raise ValueError(f"Estratégia desconhecida: '{name}'. Disponíveis: {list(STRATEGIES)}")
-    return STRATEGIES[name]
+    spec = STRATEGIES[name]
+    if market in ("brasil_cdi", "b3_avista", "spot_brl", "spot") and not spec.spot_compatible:
+        raise ValueError(f"'{name}' exige futuros. Para o Spot, escolha uma estratégia SPOT-OK em 'list'.")
+    return spec

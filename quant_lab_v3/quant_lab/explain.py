@@ -46,6 +46,19 @@ GLOSSARIO: dict[str, str] = {
     "perdas e pode zerar a conta. Não recomendado para iniciantes.",
     "alavancagem": "Operar com mais dinheiro do que você tem, emprestado. Com 5x, uma queda de 20% zera a conta.",
     "funding": "Taxa paga a cada 8h por quem mantém posição em futuros perpétuos. Não existe no spot.",
+    "cdi": "Taxa de referência da renda fixa líquida no Brasil (próxima à Selic). No paradigma brasileiro do Dinero, "
+    "todo real que não está em um ativo de risco rende CDI — e qualquer estratégia precisa superar o CDI para valer o risco.",
+    "excesso_cdi": "Quanto a estratégia rendeu acima (ou abaixo) de simplesmente deixar o dinheiro em Tesouro Selic / CDB 100% CDI.",
+    "vol_target": "Alvo de volatilidade: em vez de entrar 100% ou 0%, o sistema ajusta o tamanho da posição inversamente à "
+    "volatilidade do ativo e deixa o restante rendendo CDI. Muito usado por fundos multimercado quantitativos no Brasil.",
+    "core_satelite": "Carteira com núcleo estrutural em Renda Fixa (CDI) e uma fatia menor (satélite) em risco/câmbio, "
+    "rebalanceada apenas quando o peso desvia além de uma banda.",
+    "cppi": "Constant Proportion Portfolio Insurance: seguro de carteira que define um piso de proteção na Selic (ex.: 92%–95% "
+    "do pico) e só aloca o colchão excedente em ativos de risco.",
+    "paridade_risco": "Divide o orçamento de risco entre ativos inversamente à volatilidade de cada um, evitando que um ativo "
+    "muito volátil (como BTC) domine sozinho o risco da carteira.",
+    "ir_regressivo": "Tabela oficial de Imposto de Renda da Renda Fixa no Brasil: 22,5% (até 180 dias), 20% (181 a 360), "
+    "17,5% (361 a 720) e 15% (acima de 720 dias).",
 }
 
 
@@ -95,7 +108,15 @@ def explain_backtest(metrics: dict, initial_capital: float = 1000.0) -> dict:
             f"Só comprar e segurar a moeda daria {_pct(float(bh))}: a estratégia "
             + ("foi MELHOR que não fazer nada." if bateu_bh else "foi PIOR que não fazer nada.")
         )
-    frases.append(f"No pior momento, o saldo chegou a cair {_num(abs(dd))}% a partir de um pico.")
+    cdi_bm = float(metrics.get("cdi_benchmark_return_pct", 0.0) or 0.0)
+    if cdi_bm > 0.0:
+        exc_cdi = float(metrics.get("excess_return_vs_cdi_pct", ret - cdi_bm))
+        pct_cdi = float(metrics.get("pct_of_cdi", 0.0))
+        frases.append(
+            f"Referência brasileira (CDI/Selic no período): {_pct(cdi_bm)}. "
+            f"A estratégia entregou {_num(pct_cdi, 1)}% do CDI ({_pct(exc_cdi)} de excesso)."
+        )
+        frases.append(f"No pior momento, o saldo chegou a cair {_num(abs(dd))}% a partir de um pico.")
     frases.append(f"Foram {trades} operações, e as taxas consumiram {_num(fees)}% do capital.")
 
     if ret > 0 and bateu_bh is not False:
@@ -127,7 +148,8 @@ def explain_backtest(metrics: dict, initial_capital: float = 1000.0) -> dict:
 
 # ── 4 Gates ───────────────────────────────────────────────────────────────────
 
-def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_symbol: int | None = None) -> dict:
+def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_symbol: int | None = None,
+                  *, demo: bool = False) -> dict:
     """Explica um relatório dos 4 Gates em português simples, gate por gate."""
     wf = report.get("gate3_wf_metrics", {}) or {}
     m = _moeda(wf.get("currency"))
@@ -159,7 +181,7 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
     # Gate 2
     t2 = (f"Em {_num(p2 * 100, 1)}% dos mercados falsos (preços embaralhados) ela foi igual ou melhor "
           f"(precisa ser menos de {_num(G2_ALPHA * 100, 0)}%). "
-          + ("Ou seja, encontrou um padrão real." if g2 else "Ou seja, o resultado parece acaso."))
+          + ("Esse resultado foi raro nas permutações do treino." if g2 else "Ou seja, o resultado parece acaso."))
 
     # Gate 3
     partes3 = [f"No trecho que ela nunca viu: {_pct(ret)} com {trades} operações, pior queda de {_num(abs(dd))}%."]
@@ -197,7 +219,7 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
         atencao.append("A conta foi LIQUIDADA no trecho novo: essa alavancagem zerou o saldo.")
     if trades < min_trades and pf3 >= G3_MIN_PF:
         atencao.append(f"O lucro fora da amostra parece bom, mas veio de só {trades} operações. "
-                       "Com tão poucas, qualquer número é sorte.")
+                       "A amostra é pequena demais para avaliar a consistência do ganho.")
     if not report.get("overall_passed") and ret > 0 and trades >= min_trades:
         atencao.append(f"O retorno recente de {_pct(ret)} é tentador, mas os outros testes mostram que pode ser "
                        "sorte. Não se guie por esse número sozinho.")
@@ -215,7 +237,7 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
         semaforo = VERDE
         resumo = "Passou em todos os testes, inclusive na régua de múltiplos testes."
         proximo = ("Próximo passo: 2 semanas de paper trading (dinheiro de mentira, dry_run). "
-                   "Dinheiro real só depois disso, e só com um valor que você aceite perder.")
+                   "Compare o resultado simulado com os custos e as quedas previstos.")
     elif report.get("overall_passed"):
         semaforo = AMARELO
         resumo = ("Passou nos 4 Gates, mas não na régua de múltiplos testes deste ativo: "
@@ -231,6 +253,10 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
         }.get(primeiro_falho or 0, "não passou em todos os testes")
         resumo = f"Reprovada no Gate {primeiro_falho}: {motivo}. Não use esta estratégia."
         proximo = "Descarte esta estratégia neste ativo. Nada para operar, nem em simulação."
+
+    if demo:
+        resumo = f"Demonstração com preços sintéticos. {resumo.split('.')[0]}."
+        proximo = "Para avaliar a estratégia, rode os testes com candles reais."
 
     return {
         "semaforo": semaforo,
@@ -271,7 +297,7 @@ def explain_journal(rows: list[dict]) -> dict:
                   "Esses podem ir para paper trading (dinheiro de mentira) por 2 semanas.")
     else:
         semaforo = VERMELHO
-        resumo = (f"Nenhuma das {len(reais)} estratégias testadas com dados reais foi aprovada. "
+        resumo = (f"Nenhum dos {len(reais)} testes com dados reais foi aprovado. "
                   "Não há nada para operar, nem em simulação. Isso é normal: a maioria das ideias não funciona, "
                   "e descobrir isso no teste é muito mais barato que no mercado.")
 

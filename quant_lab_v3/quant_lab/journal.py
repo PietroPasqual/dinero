@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
-from .gates import FourGateReport
+from .gates import G4_ALPHA, FourGateReport
 
 DEFAULT_JOURNAL = Path("experiments/journal.jsonl")
 
@@ -53,7 +54,7 @@ def log_experiment(
     prior = load_experiments(journal_path)
     key = asset_key(symbol)
     same_asset_count = sum(1 for row in prior if asset_key(row.get("symbol", "")) == key) + 1
-    bonferroni_alpha = round(0.05 / same_asset_count, 5)
+    bonferroni_alpha = float(Fraction(str(G4_ALPHA)) / same_asset_count)
 
     entry = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),

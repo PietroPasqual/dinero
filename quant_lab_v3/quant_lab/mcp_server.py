@@ -24,6 +24,7 @@ except ImportError as exc:  # pragma: no cover
         "rode pip install \"mcp>=1.2.0,<2\" no mesmo Python usado pelo 'claude mcp add'."
     ) from exc
 
+from quant_lab.brasil import validar_estrategias_brasil
 from quant_lab.brl_ledger import BrlLedger
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import fetch_binance_klines, fetch_binance_registry, generate_demo_data
@@ -47,9 +48,9 @@ def _load_ohlc(
     if demo:
         df = generate_demo_data(n_bars=1600, interval=interval)
         return f"DEMO({symbol})", df_to_ohlc(df)
-    if market not in ("spot_brl", "spot", "futures"):
-        raise ValueError("market deve ser 'spot_brl', 'spot' ou 'futures'.")
-    api_market = "spot" if market in ("spot", "spot_brl") else "futures"
+    if market not in ("brasil_cdi", "spot_brl", "spot", "futures"):
+        raise ValueError("market deve ser 'brasil_cdi', 'spot_brl', 'spot' ou 'futures'.")
+    api_market = "spot" if market in ("brasil_cdi", "spot", "spot_brl") else "futures"
     df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=api_market)  # type: ignore[arg-type]
     label = symbol.upper() if api_market == "futures" else f"{symbol.upper()}-SPOT"
     return label, df_to_ohlc(df)
@@ -95,7 +96,7 @@ def run_backtest(
     initial_capital: float = 1000.0,
 ) -> str:
     """Roda um backtest determinístico com taxas, slippage, funding (0 no Spot) e benchmark Buy & Hold."""
-    spec = get_strategy(strategy)
+    spec = get_strategy(strategy, market=market)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
     pos = spec.signal_fn(ohlc, **spec.default_params)
     cfg = BacktestConfig.for_market(
@@ -128,7 +129,7 @@ def run_parameter_sweep(
     market: str = "spot_brl",
 ) -> str:
     """Executa varredura de parâmetros para verificar estabilidade (platô vs pico)."""
-    spec = get_strategy(strategy)
+    spec = get_strategy(strategy, market=market)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
     cfg = BacktestConfig.for_market(market=market, leverage=leverage, interval=interval)
     best_params, best_pf, all_runs = optimize_on_slice(ohlc, spec, cfg)
@@ -163,7 +164,7 @@ def run_validation_gates(
     initial_capital: float = 1000.0,
 ) -> str:
     """Executa os 4 Gates (OHLC), grava no journal anti-p-hacking e atualiza o dashboard HTML."""
-    spec = get_strategy(strategy)
+    spec = get_strategy(strategy, market=market)
     label, ohlc = _load_ohlc(symbol, interval, days, demo, market)
     cfg = BacktestConfig.for_market(
         market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
@@ -176,7 +177,7 @@ def run_validation_gates(
     dash_path = build_dashboard()
     out = {
         "explicacao_simples": explain_gates(
-            report.to_dict(compact=True), entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"]
+            report.to_dict(compact=True), entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"], demo=demo
         )
     }
     out.update(report.to_dict(compact=True))
@@ -184,6 +185,7 @@ def run_validation_gates(
     out["currency"] = cfg.currency
     out["bars"] = int(len(ohlc["close"]))
     out["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
+    out["bonferroni_wf_passed"] = entry["bonferroni_wf_passed"]
     out["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
     out["dashboard_html"] = str(dash_path)
     return json.dumps(out, indent=2, ensure_ascii=False)
@@ -287,6 +289,13 @@ def gate_guard_action(
     """Verifica a política de autonomia (0-4): allow, confirm, human_review ou deny."""
     res = guard_action(proposed_action, autonomy_level, dry_run, money_at_risk_usd)
     return json.dumps(res.to_dict(), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def run_brasil_validation(isencao_cripto_35k: bool = True, custo_risco_pct: float = 0.15) -> str:
+    """Executa a validação multi-ideia do Paradigma Brasileiro (CDI/Selic + Dólar + BTC) nos dados congelados."""
+    res = validar_estrategias_brasil(custo_risco_pct=custo_risco_pct, isencao_cripto_35k=isencao_cripto_35k)
+    return json.dumps(res, indent=2, ensure_ascii=False)
 
 
 if __name__ == "__main__":

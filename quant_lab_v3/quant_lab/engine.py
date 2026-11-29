@@ -1,4 +1,4 @@
-"""Motor determinístico de backtest com taxas, slippage, funding rate, perfil Spot BRL e benchmark Buy & Hold."""
+"""Motor determinístico de backtest com taxas, slippage, funding rate, perfil Spot BRL, caixa remunerado a CDI/Selic e benchmarks."""
 
 from __future__ import annotations
 
@@ -19,12 +19,18 @@ class BacktestConfig:
     funding_rate_8h: float = 0.0001    # 0.01% a cada 8h (custo médio de carrego em perpétuos)
     interval: str = "4h"
     currency: str = "USDT"
+    cash_yield_annual_pct: float = 0.0  # Rendimento anual do caixa ocioso (ex.: 14.10 para Selic/CDI no Brasil)
+    rf_tax_rate: float = 0.0            # Alíquota efetiva de IR sobre o rendimento do caixa RF (ex.: 0.15 = 15%)
 
     def __post_init__(self) -> None:
         if self.initial_capital <= 0:
             raise ValueError("initial_capital precisa ser maior que zero.")
         if not 0 < self.leverage <= 125:
             raise ValueError("leverage precisa estar entre 0 (exclusivo) e 125.")
+        if self.cash_yield_annual_pct < 0:
+            raise ValueError("cash_yield_annual_pct não pode ser negativo.")
+        if not 0.0 <= self.rf_tax_rate < 1.0:
+            raise ValueError("rf_tax_rate deve estar entre 0 (inclusive) e 1 (exclusivo).")
 
     @classmethod
     def for_market(
@@ -34,21 +40,52 @@ class BacktestConfig:
         interval: str = "4h",
         funding_rate_8h: float | None = None,
         initial_capital: float = 1000.0,
+        cash_yield_annual_pct: float | None = None,
+        rf_tax_rate: float = 0.0,
     ) -> "BacktestConfig":
         """Retorna configuração realista por mercado:
+        - brasil_cdi: Paradigma brasileiro em BRL (Spot 1x, caixa ocioso remunerado a Selic/CDI, spread BRL)
         - spot_brl: Binance Brasil Spot em Real (sem alavancagem, sem funding, spread BRL conservador)
         - spot: Spot USDT (sem alavancagem, sem funding)
         - futures: Perpétuos USDT (com funding e alavancagem configurável)
         """
+        if market in ("brasil_cdi", "b3_avista", "spot_brl", "spot") and funding_rate_8h not in (None, 0.0):
+            raise ValueError("Funding deve ser zero no mercado Spot.")
+        if market == "brasil_cdi":
+            return cls(
+                initial_capital=initial_capital,
+                leverage=1.0,
+                fee_rate=0.001,        # 0.10% taxa Spot padrão Binance Brasil
+                slippage_rate=0.0005,  # 0.05% conservador para spread/liquidez em BRL
+                funding_rate_8h=0.0,
+                interval=interval,
+                currency="BRL",
+                cash_yield_annual_pct=14.10 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                rf_tax_rate=rf_tax_rate,
+            )
+        if market == "b3_avista":
+            return cls(
+                initial_capital=initial_capital,
+                leverage=1.0,
+                fee_rate=0.0003,       # ~0.03% emolumentos + liquidação B3 (corretagem zero)
+                slippage_rate=0.0005,  # 0.05% spread médio em ações/ETFs líquidos da B3
+                funding_rate_8h=0.0,
+                interval=interval,
+                currency="BRL",
+                cash_yield_annual_pct=14.10 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                rf_tax_rate=rf_tax_rate,
+            )
         if market == "spot_brl":
             return cls(
                 initial_capital=initial_capital,
                 leverage=1.0,
                 fee_rate=0.001,        # 0.10% taxa Spot padrão Binance (0.075% com desconto BNB)
                 slippage_rate=0.0005,  # 0.05% conservador para spread/liquidez de pares em BRL
-                funding_rate_8h=0.0 if funding_rate_8h is None else funding_rate_8h,
+                funding_rate_8h=0.0,
                 interval=interval,
                 currency="BRL",
+                cash_yield_annual_pct=0.0 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                rf_tax_rate=rf_tax_rate,
             )
         if market == "spot":
             return cls(
@@ -56,9 +93,11 @@ class BacktestConfig:
                 leverage=1.0,
                 fee_rate=0.001,
                 slippage_rate=0.0002,
-                funding_rate_8h=0.0 if funding_rate_8h is None else funding_rate_8h,
+                funding_rate_8h=0.0,
                 interval=interval,
                 currency="USDT",
+                cash_yield_annual_pct=0.0 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                rf_tax_rate=rf_tax_rate,
             )
         return cls(
             initial_capital=initial_capital,
@@ -68,6 +107,8 @@ class BacktestConfig:
             funding_rate_8h=0.0001 if funding_rate_8h is None else funding_rate_8h,
             interval=interval,
             currency="USDT",
+            cash_yield_annual_pct=0.0 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+            rf_tax_rate=rf_tax_rate,
         )
 
 
@@ -90,6 +131,12 @@ class BacktestMetrics:
     total_fees_pct: float
     total_funding_pct: float
     liquidated: bool = False
+    # Métricas do paradigma brasileiro (CDI / Selic como custo de oportunidade e base de caixa)
+    cdi_benchmark_return_pct: float = 0.0
+    excess_return_vs_cdi_pct: float = 0.0
+    pct_of_cdi: float = 0.0
+    sharpe_vs_cdi: float = 0.0
+    cash_yield_return_pct: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -97,6 +144,28 @@ class BacktestMetrics:
 
 MAINTENANCE_MARGIN = 0.005      # margem de manutenção aproximada (0,5% do valor da posição)
 _LIQUIDATED_LOG_RETURN = -30.0  # saldo vai a praticamente zero sem gerar -inf nas métricas
+
+
+def resolve_cash_log_returns(
+    n_returns: int,
+    config: BacktestConfig,
+    cash_rate_per_bar: np.ndarray | None = None,
+) -> np.ndarray:
+    """Retorna o log-retorno do caixa remunerado (CDI/Selic) em cada barra, líquido de IR de RF se configurado."""
+    if cash_rate_per_bar is not None:
+        arr = np.asarray(cash_rate_per_bar, dtype=float)
+        if len(arr) == n_returns + 1:
+            arr = arr[1:]
+        if len(arr) != n_returns:
+            raise ValueError(f"cash_rate_per_bar deve ter {n_returns} (ou {n_returns + 1}) elementos; recebeu {len(arr)}.")
+        net_simple = arr * (1.0 - config.rf_tax_rate)
+        return np.log1p(np.maximum(net_simple, -0.999999))
+    if config.cash_yield_annual_pct <= 0.0:
+        return np.zeros(n_returns, dtype=float)
+    bars_per_year = INTERVAL_BARS_PER_YEAR.get(config.interval, 2190)
+    annual_net = (config.cash_yield_annual_pct / 100.0) * (1.0 - config.rf_tax_rate)
+    per_bar_log = float(np.log1p(annual_net)) / float(bars_per_year)
+    return np.full(n_returns, per_bar_log, dtype=float)
 
 
 def _liquidation_bar(
@@ -131,9 +200,12 @@ def compute_bar_returns(
     config: BacktestConfig = BacktestConfig(),
     high: np.ndarray | None = None,
     low: np.ndarray | None = None,
+    cash_rate_per_bar: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Calcula (bar_returns, bar_fees, bar_funding) sem look-ahead bias.
 
+    Quando `config.cash_yield_annual_pct > 0` ou `cash_rate_per_bar` é fornecido, a fração ociosa
+    em caixa `(1 - |pos_active|)` (limitada a [0, 1]) rende a taxa CDI/Selic da barra.
     Com alavancagem, passe high/low para a liquidação considerar os pavios; sem eles usa o fechamento.
     """
     if len(close) != len(positions) or len(close) < 2:
@@ -153,7 +225,16 @@ def compute_bar_returns(
     funding_per_bar = config.funding_rate_8h * (hours_per_bar / 8.0)
     bar_funding = np.abs(pos_active) * config.leverage * funding_per_bar
 
-    bar_returns = pos_active * config.leverage * log_ret - bar_fees - bar_funding
+    cash_log_ret = resolve_cash_log_returns(len(log_ret), config, cash_rate_per_bar)
+    if np.any(cash_log_ret != 0.0):
+        cash_weight = np.clip(1.0 - np.abs(pos_active), 0.0, 1.0)
+        # Combinação em retorno simples para carteiras fracionárias (ativo + caixa CDI) antes de converter para log
+        simple_asset = np.expm1(log_ret)
+        simple_cash = np.expm1(cash_log_ret)
+        gross_simple = pos_active * config.leverage * simple_asset + cash_weight * simple_cash
+        bar_returns = np.log1p(np.maximum(gross_simple, -0.999999)) - bar_fees - bar_funding
+    else:
+        bar_returns = pos_active * config.leverage * log_ret - bar_fees - bar_funding
 
     liq = _liquidation_bar(
         close, pos_active, config.leverage, close if high is None else high, close if low is None else low
@@ -172,9 +253,14 @@ def run_backtest_from_positions(
     return_series: bool = False,
     high: np.ndarray | None = None,
     low: np.ndarray | None = None,
+    cash_rate_per_bar: np.ndarray | None = None,
 ) -> BacktestMetrics | tuple[BacktestMetrics, np.ndarray, np.ndarray]:
-    """Executa backtest determinístico com benchmark Buy & Hold e opcionalmente retorna curvas."""
-    bar_returns, bar_fees, bar_funding = compute_bar_returns(close, positions, config, high, low)
+    """Executa backtest determinístico com benchmarks Buy & Hold e CDI/Selic e opcionalmente retorna curvas."""
+    bar_returns, bar_fees, bar_funding = compute_bar_returns(
+        close, positions, config, high, low, cash_rate_per_bar=cash_rate_per_bar
+    )
+    cash_log_ret = resolve_cash_log_returns(len(bar_returns), config, cash_rate_per_bar)
+    has_cdi = bool(np.any(cash_log_ret != 0.0))
 
     cum_log = np.cumsum(bar_returns)
     equity = config.initial_capital * np.exp(cum_log)
@@ -189,6 +275,9 @@ def run_backtest_from_positions(
     bh_run_max = np.maximum.accumulate(close)
     bh_max_dd = float(np.min((close - bh_run_max) / bh_run_max)) * 100.0
 
+    # Benchmark CDI / Selic acumulado no mesmo período
+    cdi_total_ret_pct = (float(np.exp(np.sum(cash_log_ret))) - 1.0) * 100.0 if has_cdi else 0.0
+
     final_capital = float(equity[-1])
     total_return_pct = (final_capital / config.initial_capital - 1.0) * 100.0
 
@@ -201,18 +290,25 @@ def run_backtest_from_positions(
     std = float(np.std(bar_returns, ddof=1)) if len(bar_returns) > 1 else 0.0
     sharpe = (mean / std) * np.sqrt(bars_per_year) if std > 1e-12 else 0.0
 
+    excess_returns = bar_returns - cash_log_ret
+    ex_mean = float(np.mean(excess_returns))
+    ex_std = float(np.std(excess_returns, ddof=1)) if len(excess_returns) > 1 else 0.0
+    sharpe_vs_cdi = (ex_mean / ex_std) * np.sqrt(bars_per_year) if ex_std > 1e-12 else 0.0
+
     downside = bar_returns[bar_returns < 0]
     down_std = float(np.std(downside, ddof=1)) if len(downside) > 1 else 0.0
     sortino = (mean / down_std) * np.sqrt(bars_per_year) if down_std > 1e-12 else 0.0
 
     calmar = (cagr_pct / abs(max_dd)) if abs(max_dd) > 1e-6 else 0.0
 
-    gross_profit = float(np.sum(bar_returns[bar_returns > 0]))
-    gross_loss = float(np.abs(np.sum(bar_returns[bar_returns < 0])))
+    # No paradigma com caixa CDI, o Profit Factor mede eficiência em excesso ao CDI se houver retorno de risco
+    pf_series = excess_returns if has_cdi else bar_returns
+    gross_profit = float(np.sum(pf_series[pf_series > 0]))
+    gross_loss = float(np.abs(np.sum(pf_series[pf_series < 0])))
     if gross_loss > 1e-12:
         profit_factor = gross_profit / gross_loss
     else:
-        profit_factor = 99.99 if gross_profit > 0 else 0.0
+        profit_factor = 99.99 if gross_profit > 1e-12 else 0.0
 
     pos_active = positions[:-1].astype(float)  # astype copia: não altera o array do chamador
     liq = _liquidation_bar(
@@ -220,11 +316,16 @@ def run_backtest_from_positions(
     )
     if liq is not None:
         pos_active[liq + 1 :] = 0.0
-    exposure_pct = float(np.mean(pos_active != 0.0)) * 100.0
+    exposure_pct = float(np.mean(np.abs(pos_active))) * 100.0
+    cash_weight = np.clip(1.0 - np.abs(pos_active), 0.0, 1.0)
+    cash_yield_return_pct = (float(np.exp(np.sum(cash_weight * cash_log_ret))) - 1.0) * 100.0 if has_cdi else 0.0
 
-    trade_returns = _extract_trade_returns(pos_active, bar_returns, bar_fees)
+    trade_returns = _extract_trade_returns(pos_active, bar_returns, bar_fees, liq)
     closed_trades = len(trade_returns)
     win_rate = float(np.mean(trade_returns > 0)) * 100.0 if closed_trades > 0 else 0.0
+
+    excess_vs_cdi_pct = total_return_pct - cdi_total_ret_pct if has_cdi else 0.0
+    pct_of_cdi = (total_return_pct / cdi_total_ret_pct * 100.0) if (has_cdi and abs(cdi_total_ret_pct) > 1e-9) else 0.0
 
     metrics = BacktestMetrics(
         currency=config.currency,
@@ -244,6 +345,11 @@ def run_backtest_from_positions(
         total_fees_pct=round(float(np.sum(bar_fees)) * 100.0, 2),
         total_funding_pct=round(float(np.sum(bar_funding)) * 100.0, 2),
         liquidated=liq is not None,
+        cdi_benchmark_return_pct=round(cdi_total_ret_pct, 2),
+        excess_return_vs_cdi_pct=round(excess_vs_cdi_pct, 2),
+        pct_of_cdi=round(pct_of_cdi, 1),
+        sharpe_vs_cdi=round(sharpe_vs_cdi, 3),
+        cash_yield_return_pct=round(cash_yield_return_pct, 2),
     )
 
     if return_series:
@@ -258,19 +364,38 @@ def fast_profit_factor(
     high: np.ndarray | None = None,
     low: np.ndarray | None = None,
     log_ret: np.ndarray | None = None,
+    cash_rate_per_bar: np.ndarray | None = None,
 ) -> float:
-    """Versão enxuta para loops de otimização e testes de permutação."""
-    if log_ret is not None and config.leverage <= 1.0 and config.funding_rate_8h == 0.0:
+    """Versão enxuta para loops de otimização e testes de permutação.
+
+    Quando há caixa remunerado (CDI/Selic), avalia o Profit Factor do EXCESSO de retorno
+    sobre o CDI, impedindo que ficar 100% parado no caixa burle os Gates.
+    """
+    has_cash_yield = config.cash_yield_annual_pct > 0.0 or cash_rate_per_bar is not None
+    if (
+        not has_cash_yield
+        and log_ret is not None
+        and config.leverage <= 1.0
+        and config.funding_rate_8h == 0.0
+    ):
         pos_active = positions[:-1]
         turnover = np.empty_like(pos_active, dtype=float)
         turnover[0] = abs(float(pos_active[0]))
         turnover[1:] = np.abs(pos_active[1:] - pos_active[:-1])
         cost_rate = config.fee_rate + config.slippage_rate
         bar_returns = pos_active * log_ret - turnover * cost_rate
+        eval_returns = bar_returns
     else:
-        bar_returns, _, _ = compute_bar_returns(close, positions, config, high, low)
-    gross_profit = float(np.sum(np.maximum(bar_returns, 0.0)))
-    gross_loss = float(-np.sum(np.minimum(bar_returns, 0.0)))
+        bar_returns, _, _ = compute_bar_returns(
+            close, positions, config, high, low, cash_rate_per_bar=cash_rate_per_bar
+        )
+        if has_cash_yield:
+            cash_log = resolve_cash_log_returns(len(bar_returns), config, cash_rate_per_bar)
+            eval_returns = bar_returns - cash_log
+        else:
+            eval_returns = bar_returns
+    gross_profit = float(np.sum(np.maximum(eval_returns, 0.0)))
+    gross_loss = float(-np.sum(np.minimum(eval_returns, 0.0)))
     if gross_loss <= 1e-12:
         return 0.0
     return gross_profit / gross_loss
@@ -290,27 +415,38 @@ def df_to_ohlc(df: pd.DataFrame) -> dict[str, np.ndarray]:
     return out
 
 
-def _extract_trade_returns(pos_active: np.ndarray, bar_returns: np.ndarray, bar_fees: np.ndarray) -> np.ndarray:
-    """Retorno de cada operação, já com as taxas de entrada e de saída."""
+def _extract_trade_returns(
+    pos_active: np.ndarray, bar_returns: np.ndarray, bar_fees: np.ndarray, liquidation_bar: int | None
+) -> np.ndarray:
+    """Retorno de cada operação, já com as taxas de entrada e de saída.
+
+    Suporta tanto posições binárias (-1/0/+1) quanto alocação fracionária contínua (0..1):
+    ajustes de tamanho no mesmo lado mantêm o mesmo episódio aberto até zerar ou inverter.
+    """
     trades: list[float] = []
     acc = 0.0
     in_pos = 0.0
-    for p, r, fee in zip(pos_active, bar_returns, bar_fees):
+    for i, (p, r, fee) in enumerate(zip(pos_active, bar_returns, bar_fees)):
         if p == 0.0:
             if in_pos != 0.0:
-                trades.append(acc + r)  # barra zerada: r é só a taxa de saída
+                trades.append(acc + r)  # barra zerada: r é só a taxa de saída (ou caixa)
                 acc = 0.0
                 in_pos = 0.0
-        elif p == in_pos:
+        elif in_pos == 0.0:
+            in_pos = p
+            acc = r
+        elif (p > 0 and in_pos > 0) or (p < 0 and in_pos < 0):
+            # Mesmo lado (inclusive rebalanceamento fracionário): continua o mesmo episódio
+            in_pos = p
             acc += r
         else:
-            exit_fee = 0.0
-            if in_pos != 0.0:
-                # Inversão: a parte da taxa que fecha a posição antiga pertence a ela.
-                exit_fee = fee * min(1.0, abs(in_pos) / abs(p - in_pos))
-                trades.append(acc - exit_fee)
+            # Inversão de lado: a parte da taxa que fecha a posição antiga pertence a ela.
+            exit_fee = fee * min(1.0, abs(in_pos) / abs(p - in_pos))
+            trades.append(acc - exit_fee)
             in_pos = p
             acc = r + exit_fee
-    if in_pos != 0.0:
-        trades.append(acc)
+        if i == liquidation_bar:
+            trades.append(acc)
+            break
+    # Uma posição ainda aberta integra o patrimônio, mas não a amostra de trades fechados.
     return np.array(trades, dtype=float)

@@ -26,12 +26,29 @@ from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_posit
 from quant_lab.freqtrade_bridge import FreqtradeConfig, FreqtradeReadOnlyBridge
 from quant_lab.gates import permute_ohlc_bars, run_four_gates
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
-from quant_lab.journal import asset_key, min_wf_perms_for_next_test
+from quant_lab.journal import asset_key, log_experiment, min_wf_perms_for_next_test
 from quant_lab.paper_trader import PaperTrader, RiskLimits
-from quant_lab.strategies import STRATEGIES
+from quant_lab.strategies import STRATEGIES, get_strategy
 
 
 class TestQuantLabV3(unittest.TestCase):
+    def test_momentum_banda_atrasa_sinal_e_mantem_posicao_dentro_da_banda(self) -> None:
+        spec = get_strategy("momentum_banda_spot", market="spot_brl")
+        close = np.array([100., 101., 100., 103., 100., 98., 101.])
+        # Com dois períodos, o retorno em t=3 abre em t=4. O retorno zero mantém a posição.
+        pos = spec.signal_fn({"close": close}, lookback=2)
+        np.testing.assert_array_equal(pos, [0, 0, 0, 0, 1, 1, 0])
+        limites = np.array([100., 101., 100., 99., 100.])
+        np.testing.assert_array_equal(spec.signal_fn({"close": limites}, lookback=1), np.zeros(5))
+
+    def test_media_longa_usa_somente_o_fechamento_anterior(self) -> None:
+        spec = get_strategy("media_longa_spot", market="spot_brl")
+        close = np.array([2., 4., 4., 1., 1., 5.])
+        # Em igualdade com a média, mantém o estado. A queda em t=3 só fecha em t=4.
+        pos = spec.signal_fn({"close": close}, lookback=2)
+        np.testing.assert_array_equal(pos, [0, 0, 1, 1, 0, 0])
+        np.testing.assert_array_equal(spec.signal_fn({"close": close[:2]}, lookback=2), [0, 0])
+
     def test_zero_lookahead_bias_all_strategies(self) -> None:
         df = generate_demo_data(n_bars=300, seed=7)
         ohlc_a = df_to_ohlc(df)
@@ -194,6 +211,42 @@ class TestRegressoes(unittest.TestCase):
             np.array([100.0, 112.0, 90.0]), -np.ones(3), BacktestConfig(leverage=10.0)
         )
         self.assertTrue(vendido.liquidated)
+
+    def test_spot_recusa_estrategia_vendida_e_funding(self) -> None:
+        for market in ("spot", "spot_brl"):
+            with self.assertRaises(ValueError):
+                get_strategy("ema_crossover", market=market)
+            with self.assertRaises(ValueError):
+                BacktestConfig.for_market(market, funding_rate_8h=0.001)
+        self.assertIs(get_strategy("ema_crossover", market="futures"), STRATEGIES["ema_crossover"])
+
+    def test_bonferroni_decidido_antes_do_arredondamento(self) -> None:
+        from quant_lab import gates
+
+        ohlc = df_to_ohlc(generate_demo_data(n_bars=600))
+        # 1/140 fica exatamente no limite do 7º teste. O arredondamento não pode aprová-lo.
+        with mock.patch.object(gates, "_worker_wf_batch_inline", return_value=[-1.0] * 139):
+            report = run_four_gates(ohlc, STRATEGIES["ema_regime_long_only_spot"],
+                                    is_perms=2, wf_perms=139, workers=1)
+        self.assertEqual(report.gate4_wf_p_value, 1 / 140)
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "j.jsonl"
+            journal.write_text('{"symbol":"BTCBRL-SPOT"}\n' * 6, encoding="utf-8")
+            entry = log_experiment("BTCBRL-SPOT", "4h", report, journal)
+        self.assertEqual(entry["bonferroni_wf_alpha"], 1 / 140)
+        self.assertFalse(entry["bonferroni_wf_passed"])
+
+    def test_posicao_aberta_no_fim_nao_conta_como_trade_fechado(self) -> None:
+        cfg = BacktestConfig.for_market("spot_brl")
+        close = np.array([100.0, 105.0, 110.0, 115.0])
+        aberto = run_backtest_from_positions(close, np.ones(4), cfg)
+        self.assertGreater(aberto.total_return_pct, 0)
+        self.assertEqual((aberto.closed_trades, aberto.win_rate_pct), (0, 0.0))
+        reaberto = run_backtest_from_positions(close, np.array([1, 0, 1, 1]), cfg)
+        self.assertEqual((reaberto.closed_trades, reaberto.win_rate_pct), (1, 100.0))
+        liquidado = run_backtest_from_positions(close[::-1], np.ones(4), BacktestConfig(leverage=25))
+        self.assertTrue(liquidado.liquidated)
+        self.assertEqual(liquidado.closed_trades, 1)
 
     def test_taxa_de_saida_conta_na_taxa_de_acerto(self) -> None:
         close = np.array([100.0, 100.0, 100.2, 100.2, 100.2])

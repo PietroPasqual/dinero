@@ -13,6 +13,10 @@ import urllib.error
 from dataclasses import replace
 from pathlib import Path
 
+from quant_lab.b3 import calcular_market_breadth, fetch_b3_klines, listar_catalogo_b3
+from quant_lab.brasil import validar_estrategias_brasil
+from quant_lab.view_export import build_dinero_view_html
+from quant_lab.cambio import comparar_periodo_documentado
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import audit_market_quality, fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
@@ -91,6 +95,11 @@ def main() -> None:
         "command",
         choices=[
             "comecar",
+            "b3",
+            "brasil",
+            "grafico",
+            "tutorial",
+            "cambio",
             "list",
             "registry",
             "data-audit",
@@ -106,6 +115,12 @@ def main() -> None:
     )
     parser.add_argument("termo", nargs="?", default="", help="Termo para o comando glossario (ex.: drawdown)")
     parser.add_argument("--detalhes", action="store_true", help="Mostra também o JSON técnico completo")
+    parser.add_argument("--custo-cambio-pct", type=float, default=0.0,
+                        help="Custo percentual em cada conversão no estudo histórico 'cambio' (ex.: 1 para 1%%)")
+    parser.add_argument("--cdi-anual", type=float, default=None,
+                        help="Taxa anual do CDI/Selic para remunerar caixa ocioso no modo brasil_cdi (ex.: 14.1)")
+    parser.add_argument("--sem-isencao-35k", action="store_true",
+                        help="Desativa isenção mensal de R$ 35 mil para cripto no estudo 'brasil' (aplica 15%% IR)")
     parser.add_argument("--strategy", default="donchian_long_only_spot", help="Nome da estratégia")
     parser.add_argument("--symbol", default=None, help="Par na Binance (ex: BTCBRL em spot_brl, BTCUSDT em futures)")
     parser.add_argument("--interval", default="4h", choices=["15m", "1h", "4h", "1d"])
@@ -134,8 +149,8 @@ def main() -> None:
     parser.add_argument(
         "--market",
         default="spot_brl",
-        choices=["spot_brl", "spot", "futures"],
-        help="Mercado: spot_brl (padrão Brasil em Real), spot (USDT) ou futures (perpétuos USDT)",
+        choices=["brasil_cdi", "b3_avista", "spot_brl", "spot", "futures"],
+        help="Mercado: brasil_cdi (paradigma BR com caixa CDI/Selic), spot_brl (caixa 0%%), spot (USDT) ou futures",
     )
     parser.add_argument("--entry-brl", type=float, default=None, help="Preço de entrada em R$ para o comando 'plano'")
     parser.add_argument("--stop-brl", type=float, default=None, help="Preço de stop em R$ para o comando 'plano'")
@@ -233,10 +248,93 @@ def _executar_plano(args: argparse.Namespace, df, symbol: str) -> None:
 
 
 def _executar(args: argparse.Namespace) -> None:
-    is_spot = args.market in ("spot", "spot_brl")
+    is_spot = args.market in ("brasil_cdi", "b3_avista", "spot", "spot_brl")
     api_market = "spot" if is_spot else "futures"
-    default_quote = "BRL" if args.market == "spot_brl" else "USDT"
+    default_quote = "BRL" if args.market in ("brasil_cdi", "b3_avista", "spot_brl") else "USDT"
     symbol = (args.symbol or f"BTC{default_quote}").upper()
+
+    if args.command == "tutorial":
+        print("""
+=== MINI TUTORIAL DO DINERO (v4-BR · PARADIGMA BRASILEIRO) ===
+
+1) Por que o Dinero mudou?
+   Em vez de deixar dinheiro parado a 0% esperando um sinal binário (0 ou 1), o Dinero v4-BR
+   remunera o caixa ocioso pela Selic/CDI real (--market brasil_cdi ou b3_avista) e exige que
+   toda estratégia supere o CDI nos 4 Gates estatísticos.
+
+2) Comandos essenciais (rode nesta ordem):
+   • python cli.py brasil
+     → Valida as 6 carteiras multi-ativo (CDI + Dólar + BTC) e compara Caixa 0% vs. Caixa Selic.
+   • python cli.py b3
+     → Lista ações líquidas e ETFs da B3 (LFTS11, B5P211, IVVB11, GOLD11, VALE3, PETR3, BBAS3).
+   • python cli.py grafico
+     → Gera o terminal visual Dinero View em experiments/dinero_view.html (abra no navegador).
+   • python cli.py backtest --demo --market brasil_cdi --strategy vol_target_cdi_br --interval 1d
+     → Testa alocação fracionária por alvo de volatilidade sobre a base CDI.
+   • python cli.py gates --market brasil_cdi --symbol BTCBRL --strategy core_satelite_br --interval 1d --days 1825
+     → Roda os 4 Gates completos com hurdle de CDI.
+""")
+        return
+
+    if args.command == "grafico":
+        out = build_dinero_view_html(Path("experiments/dinero_view.html"))
+        print(f"Terminal gráfico Dinero View gerado em: {out}")
+        print("Abra o arquivo no navegador e clique em 'Mini Tutorial' no topo para o passo a passo.")
+        return
+
+    if args.command == "b3":
+        cat = listar_catalogo_b3()
+        print("\n=== CATÁLOGO B3 & ETFs BRASILEIROS (REFERÊNCIA TRADINGVIEW BRASIL) ===")
+        for item in cat:
+            ir_txt = "Isento <= R$ 20k/mês (swing)" if item["isencao_20k"] else "IR 15% s/ ganho"
+            print(f"   • {item['ticker']:7s} | {item['classe']:10s} | {item['nome']:32s} | {item['setor_ou_indice']:18s} | {ir_txt}")
+        print("\nPara baixar histórico diário da B3 (ex.: VALE3) e rodar backtest:")
+        print("   python cli.py backtest --market b3_avista --symbol VALE3 --strategy vol_target_cdi_br --interval 1d")
+        return
+
+    if args.command == "brasil":
+        res = validar_estrategias_brasil(isencao_cripto_35k=not args.sem_isencao_35k)
+        per = res["periodo"]
+        ref = res["referencias_mercado"]
+        print(f"\n=== VALIDAÇÃO DO PARADIGMA BRASILEIRO ({per['inicio']} a {per['fim']} · {per['dias_corridos']} dias) ===")
+        print(
+            f"Referências reais: Selic bruta {ref['selic_bruta_pct']:+.2f}% "
+            f"(líq. IR {res['premissas']['aliquota_ir_renda_fixa_pct']:.1f}%: {ref['selic_liquida_ir_pct']:+.2f}%) | "
+            f"USDT/BRL {ref['usdt_brl_bh_pct']:+.2f}% | BTC/BRL {ref['btc_brl_bh_pct']:+.2f}%\n"
+        )
+        print("1) Carteiras Multi-Ativo Brasileiras (CDI + Dólar/USDT + BTC/BRL):")
+        for c in res["carteiras_multi_ativo"]:
+            print(
+                f"   • {c['nome']:28s} | Bruto {c['retorno_bruto_pct']:+6.2f}% | Líq.IR {c['retorno_liquido_ir_pct']:+6.2f}% "
+                f"| {c['pct_do_cdi_bruto']:5.1f}% CDI | DD {c['max_drawdown_pct']:6.2f}% "
+                f"| Pesos {c['peso_medio_cdi_pct']:.0f}/{c['peso_medio_dolar_pct']:.0f}/{c['peso_medio_btc_pct']:.0f} "
+                f"| {c['veredito']}"
+            )
+        print("\n2) Impacto do Paradigma CDI em Estratégias Individuais (Caixa 0% antigo -> Caixa Selic real):")
+        for e in res["estrategias_individuais"]:
+            tag = "BR" if e["paradigma"] == "brasil_cdi" else "GLOBAL"
+            print(
+                f"   • [{tag:6s}] {e['ativo']:7s} · {e['estrategia']:26s} | "
+                f"Caixa 0%: {e['retorno_caixa_zero_pct']:+6.2f}% -> CDI: {e['retorno_com_cdi_pct']:+6.2f}% "
+                f"(Exc.CDI {e['excesso_vs_cdi_pp']:+6.2f}pp | DD {e['max_drawdown_com_cdi_pct']:6.2f}%)"
+            )
+        if args.detalhes:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+
+    if args.command == "cambio":
+        r = comparar_periodo_documentado(args.custo_cambio_pct)
+        print(f"Comparação histórica em BRL · {r['inicio']} a {r['fim']}")
+        print(f"Custo em cada conversão: {args.custo_cambio_pct:.2f}%. Resultados antes de impostos.")
+        print(f"Dólar sem juros: {r['dolar_em_brl_pct']:+.2f}% em reais.")
+        print(f"T-bills de 13 semanas: {r['titulos_em_usd_pct']:+.2f}% em dólar, "
+              f"{r['titulos_em_brl_pct']:+.2f}% em reais.")
+        print(f"Selic efetiva acumulada (referência bruta): {r['selic_acumulada_pct']:+.2f}%.")
+        print(f"PTAX final para os títulos empatarem com a Selic: R$ {r['ptax_para_empatar_selic']:.4f}. "
+              f"PTAX observada: R$ {r['ptax_final']:.4f}.")
+        if args.detalhes:
+            print(json.dumps(r, indent=2, ensure_ascii=False))
+        return
 
     if args.command == "comecar":
         _comecar()
@@ -258,7 +356,7 @@ def _executar(args: argparse.Namespace) -> None:
 
     if args.command == "list":
         for spec in STRATEGIES.values():
-            tag = "SPOT-OK" if spec.spot_compatible else "FUTURES"
+            tag = "BR-CDI" if spec.paradigm == "brasil_cdi" else ("SPOT-OK" if spec.spot_compatible else "FUTURES")
             print(f"- {spec.name} [{spec.family} | {tag}]: {spec.description} (padrão: {spec.default_params})")
         return
 
@@ -272,12 +370,20 @@ def _executar(args: argparse.Namespace) -> None:
         print(f"Dashboard atualizado em: {path}")
         return
 
+    if args.command in ("gates", "backtest"):
+        spec = get_strategy(args.strategy, market=args.market)
+
     if args.demo:
         df = generate_demo_data(n_bars=1600, interval=args.interval, regime_trend=args.demo_trend)
         source_label = "DEMO-TREND" if args.demo_trend else "DEMO-NOISE"
     else:
-        df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
-        source_label = symbol if not is_spot else f"{symbol}-SPOT"
+        if args.market == "b3_avista":
+            b3_sym = (args.symbol or "BOVA11").upper()
+            df = fetch_b3_klines(ticker=b3_sym, days=args.days)
+            source_label = f"{b3_sym}-B3"
+        else:
+            df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
+            source_label = symbol if not is_spot else f"{symbol}-SPOT"
 
     cfg = BacktestConfig.for_market(
         market=args.market,
@@ -285,6 +391,7 @@ def _executar(args: argparse.Namespace) -> None:
         interval=args.interval,
         funding_rate_8h=args.funding_8h,
         initial_capital=args.capital,
+        cash_yield_annual_pct=args.cdi_anual,
     )
     qa = audit_market_quality(df, interval=args.interval)
 
@@ -322,7 +429,6 @@ def _executar(args: argparse.Namespace) -> None:
     ohlc = df_to_ohlc(df)
 
     if args.command == "backtest":
-        spec = get_strategy(args.strategy)
         pos = spec.signal_fn(ohlc, **spec.default_params)
         metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"])
         print(f"\n=== {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
@@ -354,7 +460,7 @@ def _executar(args: argparse.Namespace) -> None:
             else list(STRATEGIES.values())
         )
     else:
-        targets = [get_strategy(args.strategy)]
+        targets = [spec]
 
     md_rows: list[str] = [
         f"## Dinero Spot BRL — Validação 4 Gates · `{source_label}` (`{args.interval}`)",
@@ -386,7 +492,7 @@ def _executar(args: argparse.Namespace) -> None:
         summary = report.to_dict(compact=True)
         summary["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
         summary["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
-        exp_g = explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"])
+        exp_g = explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"], demo=args.demo)
         _print_explicacao(exp_g)
         if args.detalhes:
             print(json.dumps(summary, indent=2, ensure_ascii=False))
@@ -400,6 +506,8 @@ def _executar(args: argparse.Namespace) -> None:
         )
         g4_c = f"{'✅' if entry['bonferroni_wf_passed'] else '❌'} `{report.gate4_wf_p_value:.4f}` (`<{entry['bonferroni_wf_alpha']:.4f}`)"
         ver_c = "🟢 APROVADA (PAPER)" if (report.overall_passed and entry["bonferroni_wf_passed"]) else "🔴 REJEITADA"
+        if args.demo:
+            ver_c = "DEMONSTRAÇÃO"
         md_rows.append(f"| `{spec.name}` | {g1_c} | {g2_c} | {g3_c} | {g4_c} | {ver_c} |")
 
     dash = build_dashboard()

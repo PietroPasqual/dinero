@@ -32,6 +32,8 @@ on:
           - dual_momentum_vol_filter_spot
           - bollinger_mean_rev_uptrend_spot
           - orderflow_absorption_uptrend_spot
+          - momentum_banda_spot
+          - media_longa_spot
       interval:
         description: "Timeframe"
         required: true

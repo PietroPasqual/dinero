@@ -87,19 +87,21 @@ def build_dashboard(
 
     total = len(experiments)
     n_demo = sum(1 for e in experiments if str(e["symbol"]).upper().startswith("DEMO"))
-    passed = sum(1 for e in experiments if e["report"].get("overall_passed"))
-    rejected = total - passed
+    passed = len(visao["aprovadas"])
+    rejected = total - n_demo - passed
 
     symbols_seen = sorted({str(e["symbol"]) for e in experiments})
     cards_html: list[str] = []
     for idx, exp in enumerate(experiments, start=1):
         rep = exp["report"]
-        ok = bool(rep.get("overall_passed", False) and exp.get("bonferroni_wf_passed", True))
+        is_demo = str(exp["symbol"]).upper().startswith("DEMO")
+        ok = bool(not is_demo and rep.get("overall_passed") and exp.get("bonferroni_wf_passed"))
         badge_cls = "badge-pass" if ok else "badge-fail"
         badge_txt = "APROVADA (PAPER)" if ok else "REJEITADA"
         wf_m = rep.get("gate3_wf_metrics", {})
-        exp_s = explain_gates(rep, exp.get("bonferroni_wf_alpha"), exp.get("tests_on_this_symbol"))
-        is_demo = str(exp["symbol"]).upper().startswith("DEMO")
+        exp_s = explain_gates(rep, exp.get("bonferroni_wf_alpha"), exp.get("tests_on_this_symbol"), demo=is_demo)
+        if is_demo:
+            badge_txt = "DEMONSTRAÇÃO"
         gate_lines = "".join(
             f'<li class="{"ok" if g["passou"] else "no"}"><b>{"✅" if g["passou"] else "❌"} Gate {g["gate"]} — '
             f'{html.escape(g["pergunta"])}</b><br>{html.escape(g["explicacao"])}</li>'
@@ -124,6 +126,8 @@ def build_dashboard(
             rep.get("gate3_equity_curve", []), "Gate 3 — Saldo no trecho que ela nunca viu", moeda=exp_s["moeda"]
         )
 
+        bh_dd = wf_m.get("buy_and_hold_max_dd_pct")
+        bh_dd_str = f"{bh_dd:.2f}%" if bh_dd is not None else "n/d"
         bh_ret = wf_m.get("buy_and_hold_return_pct")
         bh_str = f"{bh_ret:+.2f}%" if bh_ret is not None else "n/d"
         decay_flag = rep.get("gate3_edge_decay_warning", False)
@@ -135,7 +139,7 @@ def build_dashboard(
 
         cards_html.append(
             f"""
-            <article class="card exp-card" data-symbol="{html.escape(str(exp['symbol']))}" data-strategy="{html.escape(rep['strategy'])}" data-status="{'pass' if ok else 'fail'}" data-demo="{'yes' if is_demo else 'no'}">
+            <article class="card exp-card" data-symbol="{html.escape(str(exp['symbol']))}" data-strategy="{html.escape(rep['strategy'])}" data-status="{'demo' if is_demo else 'pass' if ok else 'fail'}" data-demo="{'yes' if is_demo else 'no'}">
               <div class="card-head">
                 <div>
                   <h2>#{idx} · {html.escape(rep['strategy'])} <span class="muted">({html.escape(exp['symbol'])} · {html.escape(exp['interval'])})</span> {demo_tag}</h2>
@@ -153,7 +157,7 @@ def build_dashboard(
                 <div><span>Melhores Parâmetros</span><strong>{html.escape(json.dumps(rep['best_params']))}</strong></div>
                 <div><span>Platô Lucrativo (G1)</span><strong>{rep['gate1_plateau_ratio_pct']}%</strong></div>
                 <div><span>Retorno OOS vs Buy&amp;Hold</span><strong>{wf_m.get('total_return_pct', 0):+.2f}% vs {bh_str}</strong></div>
-                <div><span>Max Drawdown OOS</span><strong>{wf_m.get('max_drawdown_pct', 0)}%</strong></div>
+                <div><span>Max Drawdown OOS vs Buy&amp;Hold</span><strong>{wf_m.get('max_drawdown_pct', 0)}% vs {bh_dd_str}</strong></div>
                 <div><span>Trades OOS / Taxas</span><strong>{wf_m.get('closed_trades', 0)} tr / {wf_m.get('total_fees_pct', 0)}%</strong></div>
                 <div><span>Decaimento OOS (1ª→2ª met.)</span><strong>{decay_str}</strong></div>
                 <div><span>Sharpe / Sortino</span><strong>{wf_m.get('sharpe_ratio', 0)} / {wf_m.get('sortino_ratio', 0)}</strong></div>
@@ -240,7 +244,7 @@ def build_dashboard(
       <div class="kpi"><span>Testes com dados reais</span><strong>{total - n_demo}</strong></div>
       <div class="kpi"><span>Testes de demonstração</span><strong>{n_demo}</strong></div>
       <div class="kpi"><span>Aprovadas (paper trading)</span><strong style="color:#4ade80">{passed}</strong></div>
-      <div class="kpi"><span>Reprovadas</span><strong style="color:#f87171">{rejected}</strong></div>
+      <div class="kpi"><span>Testes reais sem aprovação</span><strong style="color:#f87171">{rejected}</strong></div>
     </div>
     <div class="filters">
       <select id="fSymbol" onchange="applyFilters()">{sym_options}</select>
