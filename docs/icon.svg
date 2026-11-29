@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2230"/>
+      <stop offset="1" stop-color="#0b0e14"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2962ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#2962ff" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <!-- fundo arredondado -->
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#2a3346" stroke-width="4"/>
+  <!-- linha de tendência azul -->
+  <path d="M96 352 L196 292 L290 250 L404 170" fill="none" stroke="url(#glow)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- candles: verde, vermelho, verde -->
+  <g stroke-linecap="round">
+    <line x1="150" y1="176" x2="150" y2="352" stroke="#10b981" stroke-width="10"/>
+    <rect x="124" y="214" width="52" height="92" rx="8" fill="#10b981"/>
+
+    <line x1="246" y1="158" x2="246" y2="338" stroke="#ef5350" stroke-width="10"/>
+    <rect x="220" y="196" width="52" height="114" rx="8" fill="#ef5350"/>
+
+    <line x1="362" y1="120" x2="362" y2="290" stroke="#10b981" stroke-width="10"/>
+    <rect x="336" y="150" width="52" height="98" rx="8" fill="#10b981"/>
+  </g>
+  <!-- ponto de destaque -->
+  <circle cx="404" cy="170" r="20" fill="#2962ff"/>
+  <circle cx="404" cy="170" r="20" fill="none" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="6"/>
+</svg>
