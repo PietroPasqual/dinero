@@ -13,3 +13,7 @@ quant_lab_v3/bridge/freqtrade-config.json
 # Livro-razão BRL: compras/vendas e P&L pessoais — nunca versionar
 quant_lab_v3/experiments/brl_ledger.jsonl
 quant_lab_v3/bridge/freqtrade-config.brl.json
+
+# Dados diários gerados pelo workflow (atualizar-dados) — regenerados a cada execução
+quant_lab_v3/validacao/live/
+quant_lab_v3/validacao/b3/

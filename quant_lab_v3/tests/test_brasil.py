@@ -132,7 +132,12 @@ class TestParadigmaBrasil(unittest.TestCase):
         import tempfile
         from quant_lab.brasil import carregar_base_brasil_melhor
 
-        df_c, mode_c = carregar_base_brasil_melhor(prefer_live=True)
+        # Sem validacao/live/ (cenário determinístico, independe do disco local):
+        base = Path(__file__).resolve().parents[1] / "validacao"
+        with tempfile.TemporaryDirectory() as tmp_frozen:
+            for nome in ("BCB-20261127.csv", "BTCBRL-1d-20261129.csv", "USDTBRL-1d-20261129.csv"):
+                shutil.copy(base / nome, Path(tmp_frozen) / nome)
+            df_c, mode_c = carregar_base_brasil_melhor(prefer_live=True, pasta_validacao=Path(tmp_frozen))
         self.assertEqual(mode_c, "congelada")
         self.assertGreater(len(df_c), 700)
 
