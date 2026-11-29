@@ -13,9 +13,10 @@ import urllib.error
 from dataclasses import replace
 from pathlib import Path
 
-from quant_lab.b3 import calcular_market_breadth, fetch_b3_klines, listar_catalogo_b3
-from quant_lab.brasil import validar_estrategias_brasil
+from quant_lab.b3 import calcular_market_breadth, carregar_etfs_b3_salvos, fetch_b3_klines, listar_catalogo_b3, sincronizar_etfs_b3, validar_carteira_b3_cdi
+from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
 from quant_lab.view_export import build_dinero_view_html
+from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import audit_market_quality, fetch_binance_klines, fetch_binance_registry, generate_demo_data
@@ -96,9 +97,13 @@ def main() -> None:
         choices=[
             "comecar",
             "b3",
+            "atualizar-dados",
+            "b3-sync",
             "brasil",
             "grafico",
             "tutorial",
+            "vol-forecast",
+            "briefing",
             "cambio",
             "list",
             "registry",
@@ -159,6 +164,7 @@ def main() -> None:
     parser.add_argument("--open-positions", type=int, default=0, help="Posições abertas atuais para 'plano'")
     parser.add_argument("--pnl-today-brl", type=float, default=0.0, help="Resultado realizado no dia em R$ para 'plano'")
     parser.add_argument("--pine-out", type=str, default="experiments/latest_plan.pine", help="Arquivo de saída Pine v6")
+    parser.add_argument("--out", type=str, default="experiments/dinero_view.html", help="Arquivo HTML de saída para o comando 'grafico'")
     parser.add_argument("--summary-md", type=str, default=None, help=" Caminho opcional para salvar resumo Markdown mobile")
     parser.add_argument("--demo", action="store_true", help="Usa série sintética offline")
     parser.add_argument("--demo-trend", action="store_true", help="Injeta tendência sintética no modo --demo")
@@ -253,6 +259,57 @@ def _executar(args: argparse.Namespace) -> None:
     default_quote = "BRL" if args.market in ("brasil_cdi", "b3_avista", "spot_brl") else "USDT"
     symbol = (args.symbol or f"BTC{default_quote}").upper()
 
+    if args.command == "vol-forecast":
+        res = run_vol_forecast_validation()
+        print("\n=== ESTÁGIO 2: PREVISÃO DE VOLATILIDADE (BTC/BRL 4H INTRADAY RV) ===")
+        for r in res["stage2_btc4h_intraday_rv"]["modelos"]:
+            ok = "✅" if r["passou_stage2"] else "·"
+            print(
+                f"   {ok} {r['modelo']:18s} | MAE={r['mae']:.6f} | vs Hoje: {r['reducao_erro_vs_hoje_pct']:+6.2f}% "
+                f"| vs SMA7: {r['reducao_erro_vs_sma7_pct']:+6.2f}%"
+            )
+        print("\n=== ESTÁGIO 3: VOL-FORECAST SIZING SOBRE CDI vs. TAMANHO FIXO ===")
+        s3 = res["stage3_sizing_sobre_cdi"]
+        for k in ("fixo_50_acima_ema100", "vol_forecast_har_rv_cdi", "vol_forecast_ewma_cdi"):
+            m = s3[k]
+            print(
+                f"   • {k:24s} | Ret {m['total_return_pct']:+6.2f}% | Exc.CDI {m['excess_return_vs_cdi_pct']:+6.2f}pp "
+                f"| DD {m['max_drawdown_pct']:6.2f}% | Taxas {m['total_fees_pct']:.2f}%"
+            )
+        if args.detalhes:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+
+    if args.command == "briefing":
+        b = build_morning_brief(capital_brl=args.capital)
+        print(f"\n=== {b['rotulo']} · {b['data_referencia']} ===")
+        print(f"Capital ref.: R$ {b['capital_referencia_brl']:,.2f} | Selic anual equiv.: {b['selic_anual_equiv_pct']:.2f}% | PTAX: R$ {b['ptax_venda_brl']:.4f}")
+        md_lines = [
+            f"## {b['rotulo']} ({b['data_referencia']})",
+            f"- **Selic equiv.:** `{b['selic_anual_equiv_pct']:.2f}% a.a.` · **PTAX:** `R$ {b['ptax_venda_brl']:.4f}` · **Capital ref.:** `R$ {b['capital_referencia_brl']:,.2f}`",
+            "",
+            "| Ativo | Fechamento | Tendência | Vol Prev. (HAR-RV) | Regime | Sugestão Risco / CDI | Stop / Alvo 2R | 4 Gates |",
+            "|---|---:|---|---:|---|---|---|---|",
+        ]
+        for a in b["ativos"]:
+            print(
+                f"   • {a['ativo']:7s} | R$ {a['ultimo_fechamento_brl']:,.4f} | {a['tendencia']} | "
+                f"Vol HAR: {a['vol_prevista_har_anual_pct']:.1f}% ({a['regime_vol']}, P{a['percentil_vol_1a']:.0f}) | "
+                f"Risco {a['alocacao_sugerida_risco_pct']:.1f}% / CDI {a['alocacao_sugerida_cdi_pct']:.1f}% | "
+                f"4 Gates: {a['status_4_gates']}"
+            )
+            md_lines.append(
+                f"| `{a['ativo']}` | `R$ {a['ultimo_fechamento_brl']:,.4f}` | {a['tendencia']} | "
+                f"`{a['vol_prevista_har_anual_pct']:.1f}%` (P{a['percentil_vol_1a']:.0f}) | {a['regime_vol']} | "
+                f"`{a['alocacao_sugerida_risco_pct']:.1f}%` / `{a['alocacao_sugerida_cdi_pct']:.1f}%` | "
+                f"`{a['muralha_stop_brl']}` / `{a['muralha_alvo2r_brl']}` | {a['status_4_gates']} |"
+            )
+        if args.summary_md:
+            Path(args.summary_md).write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+        if args.detalhes:
+            print(json.dumps(b, indent=2, ensure_ascii=False))
+        return
+
     if args.command == "tutorial":
         print("""
 === MINI TUTORIAL DO DINERO (v4-BR · PARADIGMA BRASILEIRO) ===
@@ -277,9 +334,35 @@ def _executar(args: argparse.Namespace) -> None:
         return
 
     if args.command == "grafico":
-        out = build_dinero_view_html(Path("experiments/dinero_view.html"))
+        out = build_dinero_view_html(Path(args.out))
         print(f"Terminal gráfico Dinero View gerado em: {out}")
         print("Abra o arquivo no navegador e clique em 'Mini Tutorial' no topo para o passo a passo.")
+        return
+
+    if args.command == "atualizar-dados":
+        print("\n=== ATUALIZANDO DADOS DIÁRIOS (BINANCE SPOT + BCB SELIC/PTAX + ETFs B3) ===")
+        st = sincronizar_dados_diarios_br(days=args.days)
+        for k, v in st.items():
+            print(f"   • {k:16s}: {v}")
+        out = build_dinero_view_html(Path(args.out))
+        print(f"\nDinero View regenerado em: {out}")
+        return
+
+    if args.command == "b3-sync":
+        from quant_lab.brasil import carregar_base_brasil_congelada
+        print("\n=== SINCRONIZANDO ETFs DA B3 (IVVB11, B5P211, GOLD11, BOVA11) ===")
+        st = sincronizar_etfs_b3(days=args.days)
+        for tk, msg in st.items():
+            print(f"   • {tk}: {msg}")
+        etfs = carregar_etfs_b3_salvos()
+        if etfs:
+            res_b3 = validar_carteira_b3_cdi(etfs, carregar_base_brasil_congelada())
+            if res_b3.get("disponivel"):
+                print(f"\nValidação Multi-Classe B3 + CDI ({res_b3['inicio']} a {res_b3['fim']} · {res_b3['pregoes']} pregões):")
+                for c in res_b3["carteiras"]:
+                    print(f"   • {c['nome']:24s} | Bruto {c['retorno_bruto_pct']:+6.2f}% | Exc.CDI {c['excesso_vs_cdi_pp']:+6.2f}pp | DD {c['max_drawdown_pct']:6.2f}%")
+        out = build_dinero_view_html(Path(args.out))
+        print(f"\nDinero View atualizado com os ativos sincronizados em: {out}")
         return
 
     if args.command == "b3":

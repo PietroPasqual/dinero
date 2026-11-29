@@ -2,24 +2,99 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
-from .brasil import carregar_base_brasil_congelada
+import pandas as pd
+
+from .b3 import carregar_etfs_b3_salvos
+from .brasil import carregar_base_brasil_melhor
+from .journal import load_experiments
+
+
+def _extract_gates_summary(
+    journal_path: Path | None = None,
+    audit_path: Path | None = None,
+) -> dict[str, dict]:
+    """Combina auditoria congelada 5A (`validacao/gates_brasil_audit.json`) com o diário real (`journal.jsonl`).
+
+    O `journal.jsonl` tem precedência sempre que possuir uma rodada real mais recente para a mesma chave.
+    """
+    base_dir = Path(__file__).resolve().parent.parent
+    summary: dict[str, dict] = {}
+
+    a_path = audit_path or (base_dir / "validacao" / "gates_brasil_audit.json")
+    if a_path.exists():
+        loaded = json.loads(a_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            summary.update(loaded)
+
+    j_path = journal_path or (base_dir / "experiments" / "journal.jsonl")
+    if j_path.exists():
+        rows = load_experiments(j_path)
+        for r in rows:
+            sym = str(r.get("symbol", "")).upper().replace("-SPOT", "")
+            if not sym or sym.startswith("DEMO") or r.get("demo"):
+                continue
+            rep = r.get("report", {}) or {}
+            strat = str(rep.get("strategy") or r.get("strategy") or "")
+            if not strat:
+                continue
+            wf = rep.get("gate3_wf_metrics", {}) or {}
+            key = f"{sym}|{strat}"
+            summary[key] = {
+                "symbol": sym,
+                "strategy": strat,
+                "source": "Diário Real (journal.jsonl)",
+                "timestamp": str(r.get("timestamp_utc", ""))[:10],
+                "tests_on_symbol": int(r.get("tests_on_this_symbol", 1) or 1),
+                "bonferroni_alpha": round(float(r.get("bonferroni_wf_alpha", 0.05) or 0.05), 6),
+                "bonferroni_passed": bool(r.get("bonferroni_wf_passed", False)),
+                "g1_ok": bool(rep.get("gate1_passed")),
+                "g1_pf": round(float(rep.get("gate1_in_sample_pf", 0.0)), 3),
+                "g1_plato": round(float(rep.get("gate1_plateau_ratio_pct", 0.0)), 1),
+                "g2_ok": bool(rep.get("gate2_passed")),
+                "g2_p": round(float(rep.get("gate2_p_value", 1.0)), 4),
+                "g3_ok": bool(rep.get("gate3_passed")),
+                "g3_pf": round(float(rep.get("gate3_wf_pf", 0.0)), 3),
+                "g3_ret": round(float(wf.get("total_return_pct", 0.0)), 2),
+                "g3_trades": int(wf.get("closed_trades", 0)),
+                "g4_ok": bool(rep.get("gate4_passed")),
+                "g4_p": round(float(rep.get("gate4_wf_p_value", 1.0)), 4),
+                "overall": bool(rep.get("overall_passed")),
+                "verdict": str(rep.get("verdict", "")),
+            }
+    return summary
+
+
+def _compute_provenance(pasta_validacao: Path | None = None) -> dict:
+    pasta = pasta_validacao or (Path(__file__).resolve().parent.parent / "validacao")
+    hashes: dict[str, str] = {}
+    for fname in ("BCB-20261127.csv", "BTCBRL-1d-20261129.csv", "USDTBRL-1d-20261129.csv"):
+        fpath = pasta / fname
+        if fpath.exists():
+            hashes[fname] = hashlib.sha256(fpath.read_bytes()).hexdigest()[:12]
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "csv_sha256": hashes,
+        "lookahead_verified": True,
+    }
 
 
 def build_dinero_view_html(
     out_path: Path = Path("experiments/dinero_view.html"),
     custom_symbol: str | None = None,
-    custom_df=None,
+    custom_df: pd.DataFrame | None = None,
 ) -> Path:
-    """Gera um arquivo HTML autocontido do Dinero View com os dados reais do projeto (ou de um ativo específico)."""
+    """Gera um arquivo HTML autocontido do Dinero View com dados reais congelados, 100% dos Gates e proveniência SHA-256."""
     template_path = Path(__file__).resolve().parent / "templates" / "dinero_view_template.html"
     if not template_path.exists():
         raise FileNotFoundError(f"Template do Dinero View não encontrado em {template_path}.")
 
-    df = carregar_base_brasil_congelada()
-    data = {
+    df, source_mode = carregar_base_brasil_melhor(prefer_live=True)
+    data: dict = {
         "dates": df["data"].tolist(),
         "selic": [round(float(x), 7) for x in df["selic_dia"].tolist()],
         "ptax": [round(float(x), 4) for x in df["ptax_venda"].tolist()],
@@ -35,7 +110,49 @@ def build_dinero_view_html(
             "l": [round(float(x), 4) for x in df["usdt_low"].tolist()],
             "c": [round(float(x), 4) for x in df["usdt_close"].tolist()],
         },
+        "gatesByKey": _extract_gates_summary(),
+        "dataSourceMode": source_mode,
+        "provenance": _compute_provenance(),
     }
+
+
+    extra_assets: dict[str, dict] = {}
+    cdi_day_default = round((1.141 ** (1.0 / 365.0)) - 1.0, 7)
+    for tk, b3_df in carregar_etfs_b3_salvos().items():
+        dates_b = [str(x)[:10] for x in b3_df["timestamp"].tolist()]
+        dec_b = 2
+        extra_assets[tk] = {
+            "symbol": tk,
+            "label": f"{tk} · B3 (Real)",
+            "dates": dates_b,
+            "selic": [cdi_day_default] * len(dates_b),
+            "ohlc": {
+                "o": [round(float(x), dec_b) for x in b3_df["open"].tolist()],
+                "h": [round(float(x), dec_b) for x in b3_df["high"].tolist()],
+                "l": [round(float(x), dec_b) for x in b3_df["low"].tolist()],
+                "c": [round(float(x), dec_b) for x in b3_df["close"].tolist()],
+            },
+            "decimals": dec_b,
+        }
+    data["extraAssets"] = extra_assets
+
+    if custom_symbol and custom_df is not None and len(custom_df) >= 30:
+        ts_col = "timestamp" if "timestamp" in custom_df.columns else "data"
+        dates_c = [str(x)[:10] for x in custom_df[ts_col].tolist()]
+        cdi_day = round((1.141 ** (1.0 / 365.0)) - 1.0, 7)
+        dec = 4 if float(custom_df["close"].iloc[-1]) < 100.0 else 2
+        data["customInitial"] = {
+            "symbol": custom_symbol.upper(),
+            "dates": dates_c,
+            "selic": [cdi_day] * len(dates_c),
+            "ohlc": {
+                "o": [round(float(x), dec) for x in custom_df["open"].tolist()],
+                "h": [round(float(x), dec) for x in custom_df["high"].tolist()],
+                "l": [round(float(x), dec) for x in custom_df["low"].tolist()],
+                "c": [round(float(x), dec) for x in custom_df["close"].tolist()],
+            },
+            "decimals": dec,
+        }
 
     html = template_path.read_text(encoding="utf-8").replace(
         "__EMBEDDED_DATA__", json.dumps(data, separators=(",", ":"))

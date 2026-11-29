@@ -80,5 +80,19 @@ class TestB3EView(unittest.TestCase):
             self.assertEqual(r.returncode, 0)
 
 
+    def test_validar_carteira_b3_cdi_multi_classe(self) -> None:
+        from quant_lab.b3 import validar_carteira_b3_cdi
+        from quant_lab.brasil import carregar_base_brasil_congelada
+
+        selic_df = carregar_base_brasil_congelada()
+        dates = pd.to_datetime(selic_df["data"], utc=True)
+        n = len(dates)
+        s1 = pd.DataFrame({"timestamp": dates, "open": np.linspace(300, 390, n), "high": np.linspace(302, 393, n), "low": np.linspace(298, 387, n), "close": np.linspace(300, 390, n)})
+        s2 = pd.DataFrame({"timestamp": dates, "open": np.linspace(90, 112, n), "high": np.linspace(91, 113, n), "low": np.linspace(89, 111, n), "close": np.linspace(90, 112, n)})
+        res = validar_carteira_b3_cdi({"IVVB11": s1, "B5P211": s2}, selic_df)
+        self.assertTrue(res["disponivel"])
+        self.assertEqual(len(res["carteiras"]), 3)
+        self.assertEqual(res["carteiras"][0]["nome"], "selic_100_b3")
+
 if __name__ == "__main__":
     unittest.main()

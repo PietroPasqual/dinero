@@ -127,5 +127,25 @@ class TestParadigmaBrasil(unittest.TestCase):
         self.assertIn("CDI/Selic", r2.stdout)
 
 
+    def test_carregar_base_brasil_melhor_prefere_live_e_faz_fallback(self) -> None:
+        import shutil
+        import tempfile
+        from quant_lab.brasil import carregar_base_brasil_melhor
+
+        df_c, mode_c = carregar_base_brasil_melhor(prefer_live=True)
+        self.assertEqual(mode_c, "congelada")
+        self.assertGreater(len(df_c), 700)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_val = Path(tmp)
+            p_live = p_val / "live"
+            p_live.mkdir()
+            shutil.copy(ROOT / "validacao" / "BCB-20261127.csv", p_live / "BCB-latest.csv")
+            shutil.copy(ROOT / "validacao" / "BTCBRL-1d-20261129.csv", p_live / "BTCBRL-1d-latest.csv")
+            shutil.copy(ROOT / "validacao" / "USDTBRL-1d-20261129.csv", p_live / "USDTBRL-1d-latest.csv")
+            df_l, mode_l = carregar_base_brasil_melhor(prefer_live=True, pasta_validacao=p_val)
+            self.assertEqual(mode_l, "live")
+            self.assertEqual(len(df_l), len(df_c))
+
 if __name__ == "__main__":
     unittest.main()

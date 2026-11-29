@@ -565,3 +565,115 @@ def validar_estrategias_brasil(
         "estrategias_individuais": individuais,
         "sensibilidade_selic_9aa": sensibilidade_selic_9,
     }
+
+
+def fetch_bcb_series_sgs(codigo_serie: int, data_inicial_ddmmyyyy: str, data_final_ddmmyyyy: str) -> pd.DataFrame:
+    """Baixa série diária oficial do Banco Central (SGS JSON público, sem chave)."""
+    import json
+    import urllib.request
+
+    url = (
+        f"https://api.bcb.gov.br/dados/serie/bcdata.sgs.{int(codigo_serie)}/dados"
+        f"?formato=json&dataInicial={data_inicial_ddmmyyyy}&dataFinal={data_final_ddmmyyyy}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        rows = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"Série BCB {codigo_serie} retornou vazia.")
+    out = pd.DataFrame(rows)
+    out["data"] = pd.to_datetime(out["data"], format="%d/%m/%Y").dt.strftime("%Y-%m-%d")
+    out["valor"] = pd.to_numeric(out["valor"], errors="coerce")
+    return out.dropna(subset=["data", "valor"]).drop_duplicates("data", keep="last").sort_values("data").reset_index(drop=True)
+
+
+def sincronizar_dados_diarios_br(days: int = 730, pasta_live: Path | None = None) -> dict[str, str]:
+    """Atualiza BTC/BRL, USDT/BRL (Binance), Selic+PTAX (BCB) e ETFs da B3 em validacao/live/ sem tocar nos CSVs congelados."""
+    from datetime import datetime, timedelta, timezone
+    from .b3 import sincronizar_etfs_b3
+    from .data_loader import fetch_binance_klines
+
+    live_dir = pasta_live or (Path(__file__).resolve().parent.parent / "validacao" / "live")
+    live_dir.mkdir(parents=True, exist_ok=True)
+    status: dict[str, str] = {}
+
+    for sym in ("BTCBRL", "USDTBRL"):
+        try:
+            df_k = fetch_binance_klines(symbol=sym, interval="1d", days=days, market="spot")
+            if len(df_k) >= 30:
+                dest = live_dir / f"{sym}-1d-latest.csv"
+                df_k.to_csv(dest, index=False)
+                status[sym] = f"OK ({len(df_k)} barras -> {dest.name})"
+            else:
+                status[sym] = f"IGNORADO ({len(df_k)} barras)"
+        except Exception as exc:
+            status[sym] = f"ERRO ({type(exc).__name__}: {exc})"
+
+    try:
+        hoje = datetime.now(timezone.utc)
+        ini = hoje - timedelta(days=int(days) + 15)
+        d_ini = ini.strftime("%d/%m/%Y")
+        d_fim = hoje.strftime("%d/%m/%Y")
+        ptax = fetch_bcb_series_sgs(1, d_ini, d_fim).rename(columns={"valor": "ptax_venda"})
+        selic = fetch_bcb_series_sgs(11, d_ini, d_fim).rename(columns={"valor": "selic_pct_dia"})
+        bcb = ptax.merge(selic, on="data", how="outer").sort_values("data").reset_index(drop=True)
+        bcb["ptax_venda"] = bcb["ptax_venda"].ffill().bfill()
+        bcb["selic_pct_dia"] = bcb["selic_pct_dia"].fillna(0.0)
+        dest_bcb = live_dir / "BCB-latest.csv"
+        bcb.to_csv(dest_bcb, index=False)
+        status["BCB_SELIC_PTAX"] = f"OK ({len(bcb)} dias -> {dest_bcb.name})"
+    except Exception as exc:
+        status["BCB_SELIC_PTAX"] = f"ERRO ({type(exc).__name__}: {exc})"
+
+    b3_st = sincronizar_etfs_b3(days=days)
+    for k, v in b3_st.items():
+        status[f"B3_{k}"] = v
+
+    return status
+
+
+def _alinhar_base_brasil(bcb_path: Path, btc_path: Path, usdt_path: Path) -> pd.DataFrame:
+    bcb = pd.read_csv(bcb_path)
+    btc = pd.read_csv(btc_path)
+    usdt = pd.read_csv(usdt_path)
+
+    btc["data"] = btc["timestamp"].astype(str).str.slice(0, 10)
+    usdt["data"] = usdt["timestamp"].astype(str).str.slice(0, 10)
+
+    inicio = str(bcb["data"].iloc[0])
+    fim = str(bcb["data"].iloc[-1])
+
+    df = (
+        btc[["data", "open", "high", "low", "close"]]
+        .rename(columns={"open": "btc_open", "high": "btc_high", "low": "btc_low", "close": "btc_close"})
+        .merge(
+            usdt[["data", "open", "high", "low", "close"]].rename(
+                columns={"open": "usdt_open", "high": "usdt_high", "low": "usdt_low", "close": "usdt_close"}
+            ),
+            on="data",
+            how="inner",
+        )
+        .merge(bcb[["data", "ptax_venda", "selic_pct_dia"]], on="data", how="left")
+    )
+    df = df[(df["data"] >= inicio) & (df["data"] <= fim)].sort_values("data").reset_index(drop=True)
+    df["ptax_venda"] = df["ptax_venda"].ffill().bfill()
+    df["selic_dia"] = df["selic_pct_dia"].fillna(0.0).astype(float) / 100.0
+    return df
+
+
+def carregar_base_brasil_melhor(
+    prefer_live: bool = True,
+    pasta_validacao: Path | None = None,
+) -> tuple[pd.DataFrame, str]:
+    """Carrega validacao/live/ quando disponível (dados diários atualizados); senão usa a base congelada."""
+    pasta = pasta_validacao or (Path(__file__).resolve().parent.parent / "validacao")
+    live = pasta / "live"
+    live_files = (live / "BCB-latest.csv", live / "BTCBRL-1d-latest.csv", live / "USDTBRL-1d-latest.csv")
+    if prefer_live and all(p.exists() for p in live_files):
+        try:
+            df_live = _alinhar_base_brasil(*live_files)
+            if len(df_live) >= 60:
+                return df_live, "live"
+        except Exception:
+            pass
+    return carregar_base_brasil_congelada(pasta), "congelada"

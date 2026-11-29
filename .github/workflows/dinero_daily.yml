@@ -14,6 +14,19 @@ on:
           - backtest
           - plano
           - data-audit
+          - brasil
+          - briefing
+          - vol-forecast
+          - atualizar-dados
+      market:
+        description: "Paradigma de mercado (brasil_cdi = caixa Selic/CDI)"
+        required: true
+        default: "brasil_cdi"
+        type: choice
+        options:
+          - brasil_cdi
+          - spot_brl
+          - b3_avista
       symbol:
         description: "Par Spot BRL (ex: BTCBRL, ETHBRL, SOLBRL, BNBBRL, SUIBRL)"
         required: true
@@ -34,6 +47,11 @@ on:
           - orderflow_absorption_uptrend_spot
           - momentum_banda_spot
           - media_longa_spot
+          - vol_target_cdi_br
+          - dual_momentum_cdi_br
+          - core_satelite_br
+          - cppi_piso_cdi_br
+          - reversao_cdi_br
       interval:
         description: "Timeframe"
         required: true
@@ -64,8 +82,11 @@ on:
         default: "150"
         type: string
   schedule:
-    # Roda todo dia às 08:00 (Horário de Brasília / 11:00 UTC)
-    - cron: "0 11 * * *"
+    # Roda todo dia às 08:00, 12:00 e 16:00 (Horário de Brasília / 11:00, 15:00 e 19:00 UTC)
+    - cron: "0 11,15,19 * * *"
+
+permissions:
+  contents: write
 
 jobs:
   quant-lab:
@@ -104,6 +125,7 @@ jobs:
         id: run_lab
         env:
           MODE: ${{ github.event.inputs.mode || 'batch' }}
+          MARKET: ${{ github.event.inputs.market || 'brasil_cdi' }}
           SYMBOL: ${{ github.event.inputs.symbol || 'BTCBRL' }}
           STRATEGY: ${{ github.event.inputs.strategy || 'ema_regime_long_only_spot' }}
           INTERVAL: ${{ github.event.inputs.interval || '4h' }}
@@ -112,20 +134,43 @@ jobs:
           IS_PERMS: ${{ github.event.inputs.is_perms || '1000' }}
           WF_PERMS: ${{ github.event.inputs.wf_perms || '150' }}
         run: |
-          if [ "$MODE" = "batch" ]; then
-            python cli.py batch --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
+          if [ "$MODE" = "brasil" ]; then
+            python cli.py brasil | tee run_output.txt
+          elif [ "$MODE" = "batch" ]; then
+            python cli.py batch --market "$MARKET" --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
           elif [ "$MODE" = "backtest" ]; then
-            python cli.py backtest --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
+            python cli.py backtest --market "$MARKET" --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
           elif [ "$MODE" = "plano" ]; then
-            python cli.py plano --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --summary-md summary_mobile.md | tee run_output.txt
+            python cli.py plano --market "$MARKET" --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --summary-md summary_mobile.md | tee run_output.txt
           elif [ "$MODE" = "data-audit" ]; then
-            python cli.py data-audit --market spot_brl --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --summary-md summary_mobile.md | tee run_output.txt
+            python cli.py data-audit --market "$MARKET" --symbol "$SYMBOL" --interval "$INTERVAL" --days "$DAYS" --summary-md summary_mobile.md | tee run_output.txt
           else
-            python cli.py gates --market spot_brl --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
+            python cli.py gates --market "$MARKET" --symbol "$SYMBOL" --strategy "$STRATEGY" --interval "$INTERVAL" --days "$DAYS" --capital "$CAPITAL" --is-perms "$IS_PERMS" --wf-perms "$WF_PERMS" --adaptive-slippage --summary-md summary_mobile.md | tee run_output.txt
+          fi
+
+
+      - name: Atualizar Dinero View (docs/index.html e experiments/dinero_view.html)
+        run: |
+          python cli.py atualizar-dados --days 730 || true
+          python cli.py grafico --out experiments/dinero_view.html
+          python cli.py grafico --out ../docs/index.html
+
+      - name: Publicar atualização automática do GitHub Pages
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet docs/index.html; then
+            git add docs/index.html
+            git commit -m "chore: atualiza Dinero View (docs/index.html) automaticamente"
+            git push
           fi
 
       - name: Publicar resumo legível no celular (Job Summary)
         run: |
+          python cli.py briefing --capital "${CAPITAL:-10000}" --summary-md briefing_matinal.md || true
+          if [ -f briefing_matinal.md ]; then cat briefing_matinal.md >> "$GITHUB_STEP_SUMMARY"; echo "" >> "$GITHUB_STEP_SUMMARY"; fi
           if [ -f summary_mobile.md ]; then
             cat summary_mobile.md >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -148,4 +193,6 @@ jobs:
             quant_lab_v3/experiments/dashboard.html
             quant_lab_v3/experiments/journal.jsonl
             quant_lab_v3/experiments/latest_plan.pine
+            quant_lab_v3/experiments/dinero_view.html
+            docs/index.html
           if-no-files-found: ignore

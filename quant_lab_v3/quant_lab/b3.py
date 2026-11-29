@@ -241,3 +241,152 @@ def calcular_market_breadth(series_por_ativo: dict[str, pd.DataFrame]) -> dict:
 
 def listar_catalogo_b3() -> list[dict]:
     return [asdict(v) for v in B3_CATALOG.values()]
+
+
+B3_CORE_ETFS = ("IVVB11", "B5P211", "GOLD11", "BOVA11")
+
+
+def sincronizar_etfs_b3(
+    tickers: tuple[str, ...] = B3_CORE_ETFS,
+    days: int = 730,
+    pasta_out: Path | None = None,
+) -> dict[str, str]:
+    """Baixa dados reais diários dos ETFs da B3 via Yahoo Finance (.SA) e congela em validacao/b3/."""
+    out_dir = pasta_out or (Path(__file__).resolve().parent.parent / "validacao" / "b3")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    status: dict[str, str] = {}
+    for tk in tickers:
+        try:
+            df = fetch_b3_klines(ticker=tk, days=days)
+            if len(df) >= 30:
+                dest = out_dir / f"{tk}-1d.csv"
+                df.to_csv(dest, index=False)
+                status[tk] = f"OK ({len(df)} barras -> {dest.name})"
+            else:
+                status[tk] = f"IGNORADO (apenas {len(df)} barras)"
+        except Exception as exc:
+            status[tk] = f"ERRO ({type(exc).__name__}: {exc})"
+    return status
+
+
+def carregar_etfs_b3_salvos(pasta_b3: Path | None = None) -> dict[str, pd.DataFrame]:
+    """Carrega todos os CSVs reais de ETFs/ações da B3 já sincronizados em validacao/b3/."""
+    b3_dir = pasta_b3 or (Path(__file__).resolve().parent.parent / "validacao" / "b3")
+    if not b3_dir.exists():
+        return {}
+    out: dict[str, pd.DataFrame] = {}
+    for csv_file in sorted(b3_dir.glob("*-1d.csv")):
+        tk = csv_file.stem.replace("-1d", "").upper()
+        try:
+            df = carregar_csv_tradingview(csv_file)
+            if len(df) >= 30:
+                out[tk] = df
+        except Exception:
+            continue
+    return out
+
+
+def validar_carteira_b3_cdi(
+    series_b3: dict[str, pd.DataFrame],
+    selic_df: pd.DataFrame,
+    fee_b3: float = 0.0008,
+) -> dict:
+    """Valida carteiras multi-classe brasileiras reais (CDI + ETFs B3: IVVB11, B5P211, GOLD11, BOVA11).
+
+    Exige dados reais fornecidos em `series_b3` (zero dados sintéticos/inventados).
+    """
+    if not series_b3:
+        return {"disponivel": False, "mensagem": "Nenhum CSV real da B3 encontrado em validacao/b3/. Rode 'python cli.py b3-sync'."}
+
+    base = selic_df[["data", "selic_dia"]].copy()
+    ativos = sorted(series_b3.keys())
+    for tk in ativos:
+        d = series_b3[tk].copy()
+        d["data"] = pd.to_datetime(d["timestamp"], utc=True).dt.strftime("%Y-%m-%d")
+        d = d.drop_duplicates("data", keep="last")[["data", "close"]].rename(columns={"close": tk})
+        base = base.merge(d, on="data", how="inner")
+
+    base = base.sort_values("data").reset_index(drop=True)
+    if len(base) < 60:
+        return {"disponivel": False, "mensagem": f"Sobreposição curta demais ({len(base)} pregões) para validar carteiras B3."}
+
+    n = len(base)
+    r_cdi = base["selic_dia"].to_numpy(dtype=float)[1:]
+    prices = {tk: base[tk].to_numpy(dtype=float) for tk in ativos}
+    rets = {tk: prices[tk][1:] / prices[tk][:-1] - 1.0 for tk in ativos}
+
+    def eval_portfolio(nome: str, desc: str, w_cdi: np.ndarray, w_assets: dict[str, np.ndarray]) -> dict:
+        eq = np.ones(n, dtype=float)
+        cdi_eq = np.ones(n, dtype=float)
+        prev_a = {tk: 0.0 for tk in ativos}
+        cost_sum = 0.0
+        for i in range(1, n):
+            r_bar = w_cdi[i - 1] * r_cdi[i - 1]
+            c_bar = 0.0
+            for tk in ativos:
+                wt = float(w_assets[tk][i - 1])
+                r_bar += wt * rets[tk][i - 1]
+                c_bar += abs(wt - prev_a[tk]) * fee_b3
+                prev_a[tk] = wt
+            cost_sum += c_bar
+            eq[i] = eq[i - 1] * max(1.0 + r_bar - c_bar, 1e-6)
+            cdi_eq[i] = cdi_eq[i - 1] * (1.0 + r_cdi[i - 1])
+        ret_pct = (eq[-1] - 1.0) * 100.0
+        cdi_pct = (cdi_eq[-1] - 1.0) * 100.0
+        pk = np.maximum.accumulate(eq)
+        dd_pct = float(np.min((eq - pk) / pk)) * 100.0
+        return {
+            "nome": nome,
+            "descricao": desc,
+            "retorno_bruto_pct": round(ret_pct, 2),
+            "cdi_periodo_pct": round(cdi_pct, 2),
+            "excesso_vs_cdi_pp": round(ret_pct - cdi_pct, 2),
+            "pct_do_cdi": round((ret_pct / cdi_pct * 100.0) if cdi_pct > 1e-6 else 0.0, 1),
+            "max_drawdown_pct": round(dd_pct, 2),
+            "custos_pct": round(cost_sum * 100.0, 2),
+        }
+
+    # 1. Selic 100%
+    p_selic = eval_portfolio("selic_100_b3", "100% Selic/CDI nos mesmos pregões.", np.ones(n), {tk: np.zeros(n) for tk in ativos})
+
+    # 2. Alocação Estrutural B3 (50% CDI + 50% dividido igualmente entre ETFs sincronizados, rebalanceio mensal)
+    w_eq = 0.50 / len(ativos)
+    p_est = eval_portfolio(
+        "estrutural_50_cdi_50_b3",
+        f"50% CDI + 50% dividido entre {', '.join(ativos)}.",
+        np.full(n, 0.50),
+        {tk: np.full(n, w_eq) for tk in ativos},
+    )
+
+    # 3. Dual Momentum Multi-Classe B3 (Hurdle CDI 60 pregões): aloca até 50% no ETF vencedor que superar CDI + 1%
+    w_cdi_dm = np.ones(n)
+    w_dm = {tk: np.zeros(n) for tk in ativos}
+    lb = 60
+    cur_win = None
+    for i in range(n):
+        if i >= lb and (i == lb or i % 21 == 0):
+            cdi_lb = float(np.prod(1.0 + base["selic_dia"].to_numpy(dtype=float)[i - lb + 1 : i + 1]) - 1.0)
+            best_tk, best_r = None, -1e9
+            for tk in ativos:
+                r_tk = float(prices[tk][i] / prices[tk][i - lb] - 1.0)
+                if r_tk > best_r:
+                    best_r, best_tk = r_tk, tk
+            cur_win = best_tk if (best_tk is not None and best_r > cdi_lb + 0.01) else None
+        if cur_win is not None:
+            w_cdi_dm[i] = 0.50
+            w_dm[cur_win][i] = 0.50
+    p_dm = eval_portfolio(
+        "dual_momentum_b3_cdi",
+        "50% piso CDI + 50% no ETF B3 líder que bater o CDI em 60 pregões.",
+        w_cdi_dm,
+        w_dm,
+    )
+
+    return {
+        "disponivel": True,
+        "inicio": str(base["data"].iloc[0]),
+        "fim": str(base["data"].iloc[-1]),
+        "pregoes": n,
+        "ativos_b3": ativos,
+        "carteiras": [p_selic, p_est, p_dm],
+    }
