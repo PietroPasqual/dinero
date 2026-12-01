@@ -1132,6 +1132,19 @@ body.light-theme #gatesVerdictText { color:#17253a !important; }
  .extra-controls .ctrl-group { width:100%; }
 }
 body.light-theme .more-controls:hover { background:#e2e8f0; }
+
+.mkt-chip { width:100%; text-align:left; font:inherit; cursor:pointer; }
+.mkt-chip:focus-visible, .help-dashboard:focus-visible { outline:3px solid #82b5ff; outline-offset:2px; }
+.help-dashboard { margin:0 12px 10px; min-height:44px; }
+#infoDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
+#infoDialog::backdrop { background:rgba(0,0,0,.7); }
+.info-dialog-content { padding:22px; line-height:1.6; }
+.info-dialog-content h2 { margin:0 0 12px; font-size:20px; }
+.info-dialog-content p { margin:0 0 14px; }
+.info-dialog-content .btn { min-height:44px; }
+body.light-theme #infoDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
+body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus-visible, body.light-theme #closeInfoBtn:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
+.mkt-chip > span:first-child, .mkt-chip .mkt-name, .mkt-chip .mkt-val { display:block; }
 </style>
 </head>
 <body>
@@ -1190,22 +1203,22 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
   </div>
 
   <section class="mkt-strip" aria-label="Resumo do mercado brasileiro">
-    <div id="chipBtc" class="mkt-chip active-mkt" role="button" tabindex="0">
-      <div><div class="mkt-name">BTC/BRL · Spot</div><div class="mkt-val" id="chipBtcVal">—</div></div>
-      <div class="mkt-chg" id="chipBtcChg">—</div>
-    </div>
-    <div id="chipUsdt" class="mkt-chip" role="button" tabindex="0">
-      <div><div class="mkt-name">USDT/BRL · Dólar</div><div class="mkt-val" id="chipUsdtVal">—</div></div>
-      <div class="mkt-chg" id="chipUsdtChg">—</div>
-    </div>
-    <div id="chipPtax" class="mkt-chip" role="button" tabindex="0">
-      <div><div class="mkt-name">PTAX Venda · BCB</div><div class="mkt-val" id="chipPtaxVal">—</div></div>
-      <div class="mkt-chg" id="chipPtaxChg">—</div>
-    </div>
-    <div id="chipSelic" class="mkt-chip" role="button" tabindex="0">
-      <div><div class="mkt-name">Selic Acum. · BCB</div><div class="mkt-val cdi-c" id="chipSelicVal">—</div></div>
-      <div class="mkt-chg cdi-c" id="chipSelicSub">Base CDI</div>
-    </div>
+    <button type="button" id="chipBtc" class="mkt-chip active-mkt">
+      <span><span class="mkt-name">BTC/BRL · Spot</span><span class="mkt-val" id="chipBtcVal">—</span></span>
+      <span class="mkt-chg" id="chipBtcChg">—</span>
+    </button>
+    <button type="button" id="chipUsdt" class="mkt-chip">
+      <span><span class="mkt-name">USDT/BRL · Dólar</span><span class="mkt-val" id="chipUsdtVal">—</span></span>
+      <span class="mkt-chg" id="chipUsdtChg">—</span>
+    </button>
+    <button type="button" id="chipPtax" class="mkt-chip">
+      <span><span class="mkt-name">PTAX Venda · BCB</span><span class="mkt-val" id="chipPtaxVal">—</span></span>
+      <span class="mkt-chg" id="chipPtaxChg">—</span>
+    </button>
+    <button type="button" id="chipSelic" class="mkt-chip">
+      <span><span class="mkt-name">Selic Acum. · BCB</span><span class="mkt-val cdi-c" id="chipSelicVal">—</span></span>
+      <span class="mkt-chg cdi-c" id="chipSelicSub">Base CDI</span>
+    </button>
   </section>
 
   <div class="workspace">
@@ -1215,6 +1228,7 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
         <span id="verdictMsg">Carregando resumo em português simples...</span>
       </div>
 
+      <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
       <div class="hud" id="hudBar">
         <div class="hud-item"><span>Data</span><strong id="hudDate">—</strong></div>
         <div class="hud-item"><span>O</span><strong id="hudO">—</strong></div>
@@ -1501,6 +1515,13 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
   </footer>
 </div>
 
+<dialog id="infoDialog" aria-labelledby="infoTitle" aria-describedby="infoBody">
+  <div class="info-dialog-content">
+    <h2 id="infoTitle"></h2>
+    <div id="infoBody"></div>
+    <button id="closeInfoBtn" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
 <div id="cmdModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
   <div class="modal-card">
     <div class="modal-head">
@@ -3014,13 +3035,32 @@ function selectAssetQuick(sym) {
 
 document.getElementById('chipBtc').addEventListener('click', () => selectAssetQuick('BTCBRL'));
 document.getElementById('chipUsdt').addEventListener('click', () => selectAssetQuick('USDTBRL'));
-document.getElementById('chipPtax').addEventListener('click', () => selectAssetQuick('USDTBRL'));
-document.getElementById('chipSelic').addEventListener('click', () => {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-  document.querySelector('.tab-btn[data-tab="portfoliosTab"]').classList.add('active');
-  document.getElementById('portfoliosTab').classList.add('active');
-});
+const infoDialog = document.getElementById('infoDialog');
+const infoText = {
+  ptax: {
+    title: 'PTAX de venda',
+    body: '<p>A PTAX é uma taxa de câmbio de referência divulgada pelo Banco Central. O cartão mostra o último valor disponível na base e a variação no período completo.</p><p>Ela ajuda a comparar o dólar com o USDT/BRL, que tem preço próprio no mercado.</p>',
+  },
+  selic: {
+    title: 'Selic acumulada',
+    body: '<p>Mostra o rendimento acumulado da série de Selic disponível no período completo da simulação. O painel usa essa série como referência para o caixa remunerado e para comparar o desempenho das estratégias.</p>',
+  },
+  painel: {
+    title: 'Como ler o painel',
+    body: '<p>Escolha o ativo e a estratégia no topo. A leitura rápida resume o resultado da simulação histórica e a comparação com a Selic.</p><p>No gráfico, escolha o período e use as setas para navegar. Níveis de risco mostra valores calculados a partir do último candle visível. Projeção abre uma simulação separada baseada no último fechamento disponível.</p><p>Os cartões mostram o período completo da base. Toque em PTAX ou Selic para entender cada referência.</p>',
+  },
+};
+function openInfo(key) {
+  const info = infoText[key];
+  document.getElementById('infoTitle').textContent = info.title;
+  document.getElementById('infoBody').innerHTML = info.body;
+  infoDialog.showModal();
+  document.getElementById('closeInfoBtn').focus();
+}
+document.getElementById('chipPtax').addEventListener('click', () => openInfo('ptax'));
+document.getElementById('chipSelic').addEventListener('click', () => openInfo('selic'));
+document.getElementById('helpDashboardBtn').addEventListener('click', () => openInfo('painel'));
+document.getElementById('closeInfoBtn').addEventListener('click', () => infoDialog.close());
 
 document.getElementById('chartTypeBtn').addEventListener('click', () => {
   state.chartType = state.chartType === 'candles' ? 'area' : 'candles';
@@ -3104,6 +3144,7 @@ document.getElementById('searchBtn').addEventListener('click', openCmdModal);
 document.getElementById('closeCmdBtn').addEventListener('click', () => document.getElementById('cmdModal').classList.remove('open'));
 document.getElementById('cmdInput').addEventListener('input', (e) => renderCmdList(e.target.value));
 window.addEventListener('keydown', (e) => {
+  if (infoDialog.open) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openCmdModal();
