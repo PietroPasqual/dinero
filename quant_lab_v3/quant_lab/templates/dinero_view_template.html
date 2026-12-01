@@ -1122,6 +1122,16 @@ body.light-theme .site-footer a { color:#174a91; }
 }
 body:not(.light-theme) { --bear:#fb7185; }
 body.light-theme #gatesVerdictText { color:#17253a !important; }
+
+.more-controls { display:none; }
+.extra-controls { display:contents; }
+@media (max-width:768px) {
+ .more-controls { display:inline-flex; min-height:44px; align-items:center; }
+ .extra-controls { display:none; flex-wrap:wrap; width:100%; gap:6px; }
+ .extra-controls.is-open { display:flex; }
+ .extra-controls .ctrl-group { width:100%; }
+}
+body.light-theme .more-controls:hover { background:#e2e8f0; }
 </style>
 </head>
 <body>
@@ -1150,6 +1160,8 @@ body.light-theme #gatesVerdictText { color:#17253a !important; }
       </select>
     </div>
 
+    <button id="moreControlsBtn" class="btn more-controls" type="button" aria-expanded="false" aria-controls="extraControls">Mais opções</button>
+    <div id="extraControls" class="extra-controls">
     <div class="ctrl-group">
       <button id="cdiToggle" class="btn cdi-on" type="button">Caixa Selic Real (BR)</button>
     </div>
@@ -1166,6 +1178,7 @@ body.light-theme #gatesVerdictText { color:#17253a !important; }
       <button id="exportPngBtn" class="btn" type="button" title="Salvar imagem PNG do gráfico principal">PNG</button>
       <button id="themeBtn" class="btn" type="button" title="Alternar tema claro/escuro">Tema</button>
       <button id="tutorialBtn" class="btn btn-tut" type="button">Mini Tutorial</button>
+    </div>
     </div>
   </header>
   <div class="disclaimer" role="note">
@@ -2637,6 +2650,13 @@ function attachChartEvents(canvas) {
     zoomBy(e.deltaY > 0 ? 1.18 : 0.85, frac);
   }, { passive: false });
 }
+
+document.getElementById('moreControlsBtn').addEventListener('click', event => {
+  const button = event.currentTarget;
+  const expanded = button.getAttribute('aria-expanded') === 'true';
+  button.setAttribute('aria-expanded', String(!expanded));
+  document.getElementById('extraControls').classList.toggle('is-open', !expanded);
+});
 
 // ── UI Wiring ──────────────────────────────────────────────────────
 document.getElementById('assetSelect').addEventListener('change', (e) => {
