@@ -364,7 +364,12 @@ def _executar(args: argparse.Namespace) -> None:
             if previous:
                 if not Path("experiments/journal.jsonl").exists():
                     current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                today = datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()
                 for ticker, asset in previous.get("extraAssets", {}).items():
+                    if asset["dates"][-1] >= today:
+                        continue
                     candidate_asset = current.get("extraAssets", {}).get(ticker)
                     if not candidate_asset or candidate_asset["dates"][-1] < asset["dates"][-1]:
                         current.setdefault("extraAssets", {})[ticker] = asset
