@@ -1036,6 +1036,24 @@ body.light-theme .plain-verdict {
   .pane-main canvas { height: clamp(290px, 50vh, 380px); }
   .chart-controls button { min-height: 42px; }
 }
+
+.pane-wrap[hidden], .chart-values[hidden] { display: none; }
+.projection-panel { padding-bottom: 12px; scroll-margin-top: 12px; }
+.projection-heading { justify-content: space-between; pointer-events: auto; }
+.projection-heading h2 { margin: 0; color: var(--text); font-size: 14px; }
+.pane-wrap #projectionCanvas { height: 200px; cursor: default; }
+.chart-meta { margin: 8px 12px; color: var(--muted); font-size: 12px; }
+.chart-values {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 6px;
+  margin: 0 12px 8px;
+}
+.chart-values div { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.chart-values dt { color: var(--muted); font-size: 11px; }
+.chart-values dd { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.chart-values .legend-dot { margin-right: 4px; }
+@media (max-width: 768px) {
+  .projection-heading .btn { min-height: 42px; }
+}
 </style>
 </head>
 <body>
@@ -1147,12 +1165,32 @@ body.light-theme .plain-verdict {
             <button id="panRightBtn" class="btn btn-icon" type="button" aria-label="Período seguinte">→</button>
           </div>
           <div class="chart-control-group" role="group" aria-label="Camadas">
-            <button class="pill" data-ov="riskwall" type="button">Níveis de risco</button>
-            <button class="pill" data-ov="volcone" type="button">Projeção</button>
+            <button class="pill" data-ov="riskwall" aria-controls="riskLevels" type="button">Níveis de risco</button>
+            <button class="pill" data-ov="volcone" aria-controls="projectionPanel" type="button">Projeção</button>
           </div>
         </div>
         <canvas id="mainCanvas" role="img" aria-label="Gráfico de preços" aria-describedby="chartPeriod"></canvas>
+        <dl id="riskLevels" class="chart-values" aria-label="Níveis de risco no último candle visível" hidden></dl>
       </div>
+
+      <section id="projectionPanel" class="pane-wrap projection-panel" aria-labelledby="projectionTitle" tabindex="-1" hidden>
+        <div class="pane-badge projection-heading">
+          <h2 id="projectionTitle">Projeção de volatilidade</h2>
+          <button id="closeProjectionBtn" class="btn" type="button">Fechar</button>
+        </div>
+        <p id="projectionInfo" class="chart-meta"></p>
+        <div id="projectionContent" hidden>
+          <div class="chart-controls" role="group" aria-label="Horizonte da projeção">
+            <button class="mini-btn hz-btn" data-hz="7" type="button">7 dias</button>
+            <button class="mini-btn hz-btn" data-hz="15" type="button">15 dias</button>
+            <button class="mini-btn hz-btn active" data-hz="30" type="button">30 dias</button>
+            <button class="mini-btn hz-btn" data-hz="60" type="button">60 dias</button>
+          </div>
+          <canvas id="projectionCanvas" role="img" aria-label="Faixa projetada de preços por dia" aria-describedby="projectionInfo projectionValues"></canvas>
+          <dl id="projectionValues" class="chart-values"></dl>
+          <p id="coneReadout" class="chart-meta"></p>
+        </div>
+      </section>
 
       <div class="pane-wrap pane-eq">
         <div class="pane-badge">
@@ -1249,15 +1287,6 @@ body.light-theme .plain-verdict {
           <button class="pill" data-ov="donchian" type="button">Donchian 20</button>
           <button class="pill active" data-ov="signals" type="button">Sinais &amp; Zona</button>
         </div>
-        <div class="hz-row">
-          <span>Horizonte FHS (HAR-RV):</span>
-          <button class="mini-btn hz-btn" data-hz="7" type="button">7d</button>
-          <button class="mini-btn hz-btn" data-hz="15" type="button">15d</button>
-          <button class="mini-btn hz-btn active" data-hz="30" type="button">30d</button>
-          <button class="mini-btn hz-btn" data-hz="60" type="button">60d</button>
-        </div>
-        <div id="coneReadout" class="port-desc" style="margin-top:8px;padding:7px 9px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:10.5px;">Cone 30d (100 caminhos · drift 0 · vol EWMA): calculando...</div>
-
         <details class="param-fold">
           <summary><span>Ajustar Capital, Taxas e Peso Máximo</span><span class="fold-hint">expandir</span></summary>
         <div class="slider-row">
@@ -1821,6 +1850,7 @@ function recompute() {
   renderGatesPanel();
   renderComparisonTable();
   renderAll();
+  renderProjection();
 }
 
 // ── Formatting helpers ─────────────────────────────────────────────
@@ -1912,14 +1942,7 @@ function updateSidebarKPIs() {
 
   const assetLbl = state.asset === 'CUSTOM' ? 'CSV Importado' : (state.asset === 'BTCBRL' ? 'BTC/BRL · 1D' : 'USDT/BRL · 1D');
   document.getElementById('mainTitle').textContent = assetLbl + ' · ' + document.getElementById('strategySelect').selectedOptions[0].textContent;
-  const vc = computed.volCone;
-  const cBox = document.getElementById('coneReadout');
-  if (vc && cBox) {
-    const d = computed.decimals;
-    cBox.innerHTML = `<strong>FHS HAR-RV ${vc.horizon}d (100 caminhos · Vol ${vc.sigmaAnnPct.toFixed(1).replace('.', ',')}% a.a.):</strong><br>` +
-      `P10: ${fmtBRL(vc.p10[vc.horizon], d)} · P50: ${fmtBRL(vc.p50[vc.horizon], d)} · P90: ${fmtBRL(vc.p90[vc.horizon], d)}<br>` +
-      `Prob. Stop: <span class="neg">${vc.stopProbPct.toFixed(0)}%</span> · Bater CDI: <span class="pos">${vc.beatCdiProbPct.toFixed(0)}%</span>`;
-  }
+
 }
 
 // ── Multi-Asset Brazilian Portfolios (live on real 723-day data) ──
@@ -2050,11 +2073,8 @@ function renderBrazilianPortfolios() {
 // ── Canvas Rendering Engine ────────────────────────────────────────
 const PAD_L = 12, PAD_R = 70, PAD_T = 28, PAD_B = 24;
 
-function priceChartWidths(width) {
-  const full = Math.max(width - PAD_L - PAD_R, 1);
-  const showProjection = state.overlays.volcone && computed?.volCone && state.viewEnd === computed.dates.length && full >= 150;
-  const projection = showProjection ? Math.min(Math.max(70, Math.round(full * 0.16)), Math.floor(full * 0.33)) : 0;
-  return { history: full - projection, projection };
+function chartPlotWidth(width) {
+  return Math.max(Math.floor(width) - PAD_L - PAD_R, 1);
 }
 
 function prepCanvas(canvas) {
@@ -2073,7 +2093,7 @@ function prepCanvas(canvas) {
 }
 
 function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
-  const plotW = w - PAD_L - PAD_R;
+  const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
   ctx.strokeStyle = 'rgba(255,255,255,0.05)';
   ctx.lineWidth = 1;
@@ -2135,8 +2155,7 @@ function renderMainPane() {
   const { ohlc, dates, pos, ema20, ema100, sma20, std20, atr14, donHi, donLo, decimals } = computed;
   const start = state.viewStart, end = state.viewEnd;
   const count = end - start;
-  const { history: plotW, projection: coneW } = priceChartWidths(w);
-  const showCone = coneW > 0;
+  const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
   const step = plotW / Math.max(count, 1);
 
@@ -2144,11 +2163,6 @@ function renderMainPane() {
   for (let i = start; i < end; i++) {
     if (ohlc.l[i] < minP) minP = ohlc.l[i];
     if (ohlc.h[i] > maxP) maxP = ohlc.h[i];
-  }
-  if (showCone) {
-    const vc = computed.volCone;
-    minP = Math.min(minP, ...vc.p10);
-    maxP = Math.max(maxP, ...vc.p90);
   }
   const pad = (maxP - minP) * 0.08 || 1;
   minP -= pad; maxP += pad;
@@ -2241,41 +2255,29 @@ function renderMainPane() {
     }
   }
 
-  // Risk Wall v2 levels (last visible bar)
-  if (state.overlays.riskwall && end > 1) {
-    const idx = end - 1;
-    const entry = ohlc.c[idx];
-    const atr = atr14[idx] || entry * 0.02;
-    const stop = Math.max(entry - 1.5 * atr, entry * 0.90);
-    const t1 = entry + 1.5 * atr;
-    const t2 = entry + 3.0 * atr;
+  const riskLegend = document.getElementById('riskLevels');
+  riskLegend.hidden = !state.overlays.riskwall || end < 2;
+  if (!riskLegend.hidden) {
+    const entry = ohlc.c[end - 1];
+    const atr = atr14[end - 1] || entry * 0.02;
     const levels = [
-      { v: t2, lbl: 'Alvo 2R', col: '#10b981' },
-      { v: t1, lbl: 'Alvo 1R', col: '#34d399' },
-      { v: entry, lbl: 'Entrada', col: '#60a5fa' },
-      { v: stop, lbl: 'Stop', col: '#ef5350' },
+      { price: entry + 3 * atr, label: 'Alvo 2R', color: '#10b981' },
+      { price: entry + 1.5 * atr, label: 'Alvo 1R', color: '#a3e635' },
+      { price: entry, label: 'Entrada', color: '#60a5fa' },
+      { price: Math.max(entry - 1.5 * atr, entry * 0.90), label: 'Stop', color: '#ef5350' },
     ];
     ctx.save();
-    ctx.font = '10.5px "JetBrains Mono", monospace';
-    for (const lv of levels) {
-      if (lv.v < minP || lv.v > maxP) continue;
-      const y = yOf(lv.v);
-      ctx.strokeStyle = lv.col;
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1;
+    for (const { price, color } of levels) {
+      if (price < minP || price > maxP) continue;
+      const y = yOf(price);
+      ctx.strokeStyle = color;
       ctx.beginPath(); ctx.moveTo(PAD_L + plotW * 0.72, y); ctx.lineTo(PAD_L + plotW, y); ctx.stroke();
-      ctx.setLineDash([]);
-      const tw = ctx.measureText(lv.lbl).width + 8;
-      ctx.fillStyle = 'rgba(15, 19, 26, 0.88)';
-      ctx.fillRect(PAD_L + plotW - tw - 2, y - 13, tw, 13);
-      ctx.fillStyle = lv.col;
-      ctx.textAlign = 'right';
-      ctx.fillText(lv.lbl, PAD_L + plotW - 6, y - 3);
     }
     ctx.restore();
+    setChartValues(riskLegend, levels, decimals);
   }
-
-
 
   // Marcador visual do Meu Aporte (Data/Hora de entrada + preço médio)
   if (state.myAporte && state.myAporte.active && state.myAporte.idx >= 0) {
@@ -2309,56 +2311,6 @@ function renderMainPane() {
     ctx.restore();
   }
   ctx.restore();
-  // Cone de Risco Probabilístico (100 caminhos · 30d à frente · drift 0)
-  if (showCone) {
-    const vc = computed.volCone;
-    const x0 = PAD_L + plotW;
-    const dx = coneW / vc.horizon;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(x0, PAD_T, coneW, plotH); ctx.clip();
-    ctx.fillStyle = 'rgba(41, 98, 255, 0.08)';
-    ctx.fillRect(x0, PAD_T, coneW, plotH);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x0, PAD_T); ctx.lineTo(x0, h - PAD_B); ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = 'rgba(90, 142, 255, 0.22)';
-    ctx.beginPath();
-    ctx.moveTo(x0, yOf(vc.p90[0]));
-    for (let t = 1; t <= vc.horizon; t++) ctx.lineTo(x0 + t * dx, yOf(vc.p90[t]));
-    for (let t = vc.horizon; t >= 0; t--) ctx.lineTo(x0 + t * dx, yOf(vc.p10[t]));
-    ctx.closePath();
-    ctx.fill();
-    // Envelopes P90, P50, P10
-    const drawEnv = (arr, col) => {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let t = 0; t <= vc.horizon; t++) {
-        const px = x0 + t * dx, py = yOf(arr[t]);
-        if (t === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    };
-    drawEnv(vc.p90, '#10b981');
-    drawEnv(vc.p50, '#93c5fd');
-    drawEnv(vc.p10, '#ef5350');
-    // Mantém os rótulos legíveis mesmo quando os percentis convergem.
-    let labelY = PAD_T - 6;
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'right';
-    [[vc.p90, 'P90', '#10b981'], [vc.p50, 'P50', '#93c5fd'], [vc.p10, 'P10', '#ef5350']]
-      .forEach(([arr, label, color], i) => {
-        labelY = Math.max(labelY + 14, Math.min(yOf(arr[vc.horizon]), h - PAD_B - 4 - (2 - i) * 14));
-        ctx.fillStyle = 'rgba(15, 19, 26, 0.9)';
-        ctx.fillRect(x0 + coneW - 25, labelY - 10, 25, 12);
-        ctx.fillStyle = color;
-        ctx.fillText(label, x0 + coneW - 3, labelY);
-      });
-    ctx.restore();
-  }
-
   // Date axis
   ctx.fillStyle = '#848e9c';
   ctx.font = '11px "JetBrains Mono", monospace';
@@ -2371,13 +2323,80 @@ function renderMainPane() {
     ctx.fillText(dates[idx], tx, h - 8);
   }
 
-  if (showCone) {
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('Projeção', PAD_L + plotW + coneW / 2, h - 8);
+  drawCrosshair(ctx, h, start, end, plotW);
+}
+
+function setChartValues(list, levels, decimals) {
+  const markup = levels.map(({ label, price, color }) => {
+    const dot = color ? `<span class="legend-dot" style="background:${color}"></span>` : '';
+    return `<div><dt>${dot}${label}</dt><dd>${fmtBRL(price, decimals)}</dd></div>`;
+  }).join('');
+  if (list.innerHTML !== markup) list.innerHTML = markup;
+}
+
+function renderProjection() {
+  const panel = document.getElementById('projectionPanel');
+  panel.hidden = !state.overlays.volcone;
+  if (panel.hidden || !computed) return;
+
+  const { dates, decimals, volCone: vc } = computed;
+  const content = document.getElementById('projectionContent');
+  const info = document.getElementById('projectionInfo');
+  content.hidden = !vc;
+  if (!vc) {
+    info.textContent = 'A projeção precisa de pelo menos 40 candles.';
+    return;
   }
 
-  drawCrosshair(ctx, h, start, end, plotW);
+  const date = dates.at(-1).split('-').reverse().join('/');
+  info.textContent = `A partir do fechamento de ${date} (${fmtBRL(vc.p50[0], decimals)}). Faixa simulada entre P10 e P90.`;
+  document.querySelectorAll('.hz-btn').forEach(btn => {
+    const active = Number(btn.dataset.hz) === vc.horizon;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active);
+  });
+  setChartValues(document.getElementById('projectionValues'), [
+    { price: vc.p10.at(-1), label: 'P10 · percentil 10' },
+    { price: vc.p50.at(-1), label: 'P50 · mediana', color: '#60a5fa' },
+    { price: vc.p90.at(-1), label: 'P90 · percentil 90' },
+  ], decimals);
+  document.getElementById('coneReadout').textContent =
+    `100 simulações · Vol. anual ${vc.sigmaAnnPct.toFixed(1).replace('.', ',')}% · Prob. de stop ${vc.stopProbPct.toFixed(0)}% · Prob. de superar CDI ${vc.beatCdiProbPct.toFixed(0)}%`;
+
+  const { ctx, w, h } = prepCanvas(document.getElementById('projectionCanvas'));
+  const plotW = chartPlotWidth(w), plotH = h - PAD_T - PAD_B;
+  const low = Math.min(...vc.p10), high = Math.max(...vc.p90);
+  const pad = Math.max((high - low) * 0.1, high * 0.005);
+  const min = Math.max(0, low - pad), max = high + pad;
+  const xOf = day => PAD_L + day * plotW / vc.horizon;
+  const yOf = price => PAD_T + (max - price) / (max - min) * plotH;
+
+  drawGridY(ctx, w, h, min, max, value => value.toLocaleString('pt-BR', {
+    maximumFractionDigits: decimals,
+  }), 3);
+  ctx.fillStyle = 'rgba(59, 130, 246, 0.26)';
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(vc.p90[0]));
+  for (let day = 1; day <= vc.horizon; day++) ctx.lineTo(xOf(day), yOf(vc.p90[day]));
+  for (let day = vc.horizon; day >= 0; day--) ctx.lineTo(xOf(day), yOf(vc.p10[day]));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#60a5fa';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(vc.p50[0]));
+  for (let day = 1; day <= vc.horizon; day++) ctx.lineTo(xOf(day), yOf(vc.p50[day]));
+  ctx.stroke();
+
+  const mid = Math.floor(vc.horizon / 2);
+  ctx.fillStyle = '#848e9c';
+  ctx.textAlign = 'left';
+  ctx.fillText('Dia 0', xOf(0), h - 8);
+  ctx.textAlign = 'center';
+  ctx.fillText(`+${mid} dias`, xOf(mid), h - 8);
+  ctx.textAlign = 'right';
+  ctx.fillText(`+${vc.horizon} dias`, xOf(vc.horizon), h - 8);
 }
 
 function renderEquityPane() {
@@ -2385,7 +2404,7 @@ function renderEquityPane() {
   const { ctx, w, h } = prepCanvas(canvas);
   const { eq, cdiEq, bhEq } = computed;
   const start = state.viewStart, end = state.viewEnd;
-  const { history: plotW } = priceChartWidths(w);
+  const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
 
   let minV = Infinity, maxV = -Infinity;
@@ -2409,7 +2428,7 @@ function renderAllocPane() {
   const { pos, dd } = computed;
   const start = state.viewStart, end = state.viewEnd;
   const count = end - start;
-  const { history: plotW } = priceChartWidths(w);
+  const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
   const step = plotW / Math.max(count, 1);
 
@@ -2514,10 +2533,9 @@ function panChart(direction) {
 
 function attachChartEvents(canvas) {
   let drag = null;
-  const dataWidth = width => priceChartWidths(Math.floor(width)).history;
   canvas.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || !computed) return;
-    const width = dataWidth(canvas.getBoundingClientRect().width);
+    const width = chartPlotWidth(canvas.getBoundingClientRect().width);
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: state.viewStart, width };
     canvas.setPointerCapture(e.pointerId);
   });
@@ -2532,7 +2550,7 @@ function attachChartEvents(canvas) {
       const shift = Math.round((-dx / drag.width) * span);
       clampView(drag.start + shift, drag.start + shift + span);
     }
-    const plotW = dataWidth(rect.width);
+    const plotW = chartPlotWidth(rect.width);
     const frac = Math.max(0, Math.min(0.9999, (x - PAD_L) / Math.max(plotW, 1)));
     state.hoverIdx = x < PAD_L || x >= PAD_L + plotW ? -1 : state.viewStart + Math.floor(frac * (state.viewEnd - state.viewStart));
     renderAll();
@@ -2547,7 +2565,7 @@ function attachChartEvents(canvas) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - PAD_L) / Math.max(dataWidth(rect.width), 1)));
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - PAD_L) / Math.max(chartPlotWidth(rect.width), 1)));
     zoomBy(e.deltaY > 0 ? 1.18 : 0.85, frac);
   }, { passive: false });
 }
@@ -2598,8 +2616,23 @@ document.querySelectorAll('.pill[data-ov]').forEach(btn => {
     state.overlays[key] = !state.overlays[key];
     btn.classList.toggle('active', state.overlays[key]);
     btn.setAttribute('aria-pressed', state.overlays[key]);
-    renderAll();
+    if (key !== 'volcone') {
+      renderAll();
+      return;
+    }
+    renderProjection();
+    if (state.overlays.volcone) {
+      const panel = document.getElementById('projectionPanel');
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({ block: 'nearest' });
+    }
   });
+});
+
+document.getElementById('closeProjectionBtn').addEventListener('click', () => {
+  const toggle = document.querySelector('[data-ov="volcone"]');
+  toggle.click();
+  toggle.focus();
 });
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -2677,7 +2710,10 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
 });
 
 ['mainCanvas', 'eqCanvas', 'allocCanvas'].forEach(id => attachChartEvents(document.getElementById(id)));
-window.addEventListener('resize', () => renderAll());
+window.addEventListener('resize', () => {
+  renderAll();
+  renderProjection();
+});
 
 
 const B3_ITEMS = [
@@ -3083,8 +3119,6 @@ document.getElementById('clearAporteBtn').addEventListener('click', () => {
 document.querySelectorAll('.hz-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     state.forecastHorizon = Number(btn.dataset.hz);
-    document.querySelectorAll('.hz-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
     recompute();
   });
 });
