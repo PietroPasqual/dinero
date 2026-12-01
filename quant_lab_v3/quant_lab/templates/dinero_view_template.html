@@ -1145,6 +1145,15 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
 body.light-theme #infoDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
 body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus-visible, body.light-theme #closeInfoBtn:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
 .mkt-chip > span:first-child, .mkt-chip .mkt-name, .mkt-chip .mkt-val { display:block; }
+
+.mobile-nav { display:none; }
+#dataFreshness { color:#bdcbe0; font-size:11px; }
+body.light-theme #dataFreshness { color:#475569; }
+@media (max-width:768px) {
+ .mobile-nav { display:flex; gap:6px; padding:8px 10px; overflow-x:auto; }
+ .mobile-nav a { flex:1 0 auto; text-align:center; border:1px solid #40536c; background:#17263a; color:#eef4ff; border-radius:8px; padding:10px; text-decoration:none; font-size:12px; }
+ body.light-theme .mobile-nav a { background:#fff; color:#174a78; border-color:#94a3b8; }
+}
 </style>
 </head>
 <body>
@@ -1222,7 +1231,11 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
   </section>
 
   <div class="workspace">
-    <main class="charts-col">
+    <nav class="mobile-nav" aria-label="Navegação rápida">
+    <a href="#chartArea">Gráfico</a><a href="#metricsTab" data-open-tab="metricsTab">Métricas</a>
+    <a href="#gatesPanel" data-open-tab="metricsTab">Gates</a><a href="#aporteTab" data-open-tab="aporteTab">Meu aporte</a>
+  </nav>
+  <main id="chartArea" class="charts-col" tabindex="-1">
       <div id="plainVerdict" class="plain-verdict" aria-live="polite">
         <span id="verdictDot" class="verdict-dot warn"></span>
         <span id="verdictMsg">Carregando resumo em português simples...</span>
@@ -1243,7 +1256,7 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
       <div class="pane-wrap pane-main">
         <div class="pane-badge">
           <strong id="mainTitle">BTC/BRL · 1D</strong>
-          <span id="chartPeriod"></span>
+          <span id="chartPeriod"></span><span id="dataFreshness" role="status"></span>
         </div>
         <div class="chart-controls" role="group" aria-label="Controles do gráfico">
           <div class="chart-control-group" role="group" aria-label="Período">
@@ -1271,7 +1284,7 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
       <section id="projectionPanel" class="pane-wrap projection-panel" aria-labelledby="projectionTitle" tabindex="-1" hidden>
         <div class="pane-badge projection-heading">
           <h2 id="projectionTitle">Projeção de volatilidade</h2>
-          <button id="closeProjectionBtn" class="btn" type="button">Fechar</button>
+          <button id="projectionHelpBtn" class="btn" type="button">Entenda</button><button id="closeProjectionBtn" class="btn" type="button">Fechar</button>
         </div>
         <p id="projectionInfo" class="chart-meta"></p>
         <div id="projectionContent" hidden>
@@ -1318,7 +1331,7 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
         <button class="tab-btn" data-tab="importTab" type="button">CSV Local</button>
       </div>
 
-      <div id="metricsTab" class="tab-panel active">
+      <div id="metricsTab" tabindex="-1" class="tab-panel active">
         <div class="section-title">Desempenho em Reais (BRL)</div>
         <div class="kpi-grid">
           <div class="kpi">
@@ -1366,7 +1379,7 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
         </div>
 
         <div class="section-title">Auditoria dos 4 Gates (Diário Real)</div>
-        <div class="gates-box" id="gatesPanel">
+        <div class="gates-box" id="gatesPanel" tabindex="-1">
           <div class="gates-verdict">
             <span id="gatesVerdictText">Carregando...</span>
             <span id="gatesDate" class="mono" style="font-size:10.5px;color:var(--muted);"></span>
@@ -1408,7 +1421,7 @@ body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus
       </div>
 
 
-      <div id="aporteTab" class="tab-panel">
+      <div id="aporteTab" tabindex="-1" class="tab-panel">
         <div class="section-title">Acompanhar Meu Investimento</div>
         <div class="form-row">
           <div>
@@ -2606,6 +2619,12 @@ function renderAll() {
   renderEquityPane();
   renderAllocPane();
   updateHud();
+  const last = computed.dates.at(-1);
+  const today = new Date().toISOString().slice(0, 10);
+  const age = Math.floor((Date.parse(today + 'T00:00:00Z') - Date.parse(last + 'T00:00:00Z')) / 86400000);
+  const freshness = document.getElementById('dataFreshness');
+  const message = `Último fechamento: ${last.split('-').reverse().join('/')}` + (age > 7 ? ` · há ${age} dias` : '');
+  if (freshness.textContent !== message) freshness.textContent = message;
 }
 
 // ── Zoom & Pan Interaction ─────────────────────────────────────────
@@ -2638,7 +2657,7 @@ function attachChartEvents(canvas) {
   canvas.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || !computed) return;
     const width = chartPlotWidth(canvas.getBoundingClientRect().width);
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: state.viewStart, width };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: state.viewStart, width, pointerType: e.pointerType };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -2657,13 +2676,23 @@ function attachChartEvents(canvas) {
     state.hoverIdx = x < PAD_L || x >= PAD_L + plotW ? -1 : state.viewStart + Math.floor(frac * (state.viewEnd - state.viewStart));
     renderAll();
   });
+  canvas.addEventListener('pointerup', e => {
+    if (drag?.id !== e.pointerId || drag.pointerType !== 'touch') return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) {
+      const x = e.clientX - canvas.getBoundingClientRect().left;
+      const width = chartPlotWidth(canvas.getBoundingClientRect().width);
+      state.hoverIdx = x < PAD_L || x >= PAD_L + width ? -1 :
+        state.viewStart + Math.floor((x - PAD_L) / width * (state.viewEnd - state.viewStart));
+      renderAll();
+    }
+  });
   canvas.addEventListener('lostpointercapture', () => { drag = null; });
   canvas.addEventListener('pointercancel', () => {
     drag = null;
     state.hoverIdx = -1;
     renderAll();
   });
-  canvas.addEventListener('pointerleave', () => { state.hoverIdx = -1; renderAll(); });
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { state.hoverIdx = -1; renderAll(); } });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
@@ -2671,6 +2700,18 @@ function attachChartEvents(canvas) {
     zoomBy(e.deltaY > 0 ? 1.18 : 0.85, frac);
   }, { passive: false });
 }
+
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && !e.target.closest('canvas') && state.hoverIdx !== -1) {
+    state.hoverIdx = -1;
+    renderAll();
+  }
+});
+document.querySelectorAll('.mobile-nav a').forEach(link => {
+  link.addEventListener('click', () => {
+    if (link.dataset.openTab) document.querySelector(`.tab-btn[data-tab="${link.dataset.openTab}"]`).click();
+  });
+});
 
 document.getElementById('moreControlsBtn').addEventListener('click', event => {
   const button = event.currentTarget;
@@ -3045,6 +3086,10 @@ const infoText = {
     title: 'Selic acumulada',
     body: '<p>Mostra o rendimento acumulado da série de Selic disponível no período completo da simulação. O painel usa essa série como referência para o caixa remunerado e para comparar o desempenho das estratégias.</p>',
   },
+  projecao: {
+    title: 'Como ler a projeção',
+    body: '<p>A projeção parte do último fechamento disponível. A faixa mostra os percentis 10 e 90 das simulações para cada dia. A linha P50 representa a mediana simulada.</p><p>Os caminhos são calculados a partir da volatilidade histórica e não garantem preços futuros.</p>',
+  },
   painel: {
     title: 'Como ler o painel',
     body: '<p>Escolha o ativo e a estratégia no topo. A leitura rápida resume o resultado da simulação histórica e a comparação com a Selic.</p><p>No gráfico, escolha o período e use as setas para navegar. Níveis de risco mostra valores calculados a partir do último candle visível. Projeção abre uma simulação separada baseada no último fechamento disponível.</p><p>Os cartões mostram o período completo da base. Toque em PTAX ou Selic para entender cada referência.</p>',
@@ -3059,6 +3104,7 @@ function openInfo(key) {
 }
 document.getElementById('chipPtax').addEventListener('click', () => openInfo('ptax'));
 document.getElementById('chipSelic').addEventListener('click', () => openInfo('selic'));
+document.getElementById('projectionHelpBtn').addEventListener('click', () => openInfo('projecao'));
 document.getElementById('helpDashboardBtn').addEventListener('click', () => openInfo('painel'));
 document.getElementById('closeInfoBtn').addEventListener('click', () => infoDialog.close());
 
