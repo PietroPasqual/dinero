@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dinero View — Terminal Gráfico (Paradigma CDI)</title>
 <meta name="description" content="Dinero View: simulação histórica em BRL (Spot, long-only). Não é recomendação de investimento.">
-<meta name="theme-color" content="#0f131a">
+<meta name="theme-color" content="#0d1514">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
   --bg: #0f131a;
@@ -1121,7 +1121,6 @@ body.light-theme .site-footer a { color:#174a91; }
   .hud { padding:8px 10px; }
 }
 body:not(.light-theme) { --bear:#fb7185; }
-body.light-theme #gatesVerdictText { color:#17253a !important; }
 
 .more-controls { display:none; }
 .extra-controls { display:contents; }
@@ -1154,9 +1153,345 @@ body.light-theme #dataFreshness { color:#475569; }
  .mobile-nav a { flex:1 0 auto; text-align:center; border:1px solid #40536c; background:#17263a; color:#eef4ff; border-radius:8px; padding:10px; text-decoration:none; font-size:12px; }
  body.light-theme .mobile-nav a { background:#fff; color:#174a78; border-color:#94a3b8; }
 }
+
+/* ===== Identidade v7 · mesa de auditoria em reais =====
+   Camada final: tokens únicos para tema escuro/claro, usados também pelos gráficos (tok()).
+   Estratégia = azul, CDI = dourado (benchmark), Buy & Hold = cinza, alta/baixa = verde/vermelho. */
+html { background: #0d1514; }
+html:has(body.light-theme) { background: #eef3f1; }
+body.dv {
+  --bg: #0d1514;
+  --panel: #121c1b;
+  --panel-2: #172322;
+  --panel-3: #1d2b2a;
+  --border: #243533;
+  --border-strong: #3a524f;
+  --text: #e5eeec;
+  --muted: #93a8a4;
+  --strat: #7aa7ff;
+  --accent: #7aa7ff;
+  --cdi: #e0b453;
+  --bh: #a3b1ad;
+  --bull: #34c47f;
+  --bear: #f26d76;
+  --amber: #e0b453;
+  --warn: #eaa556;
+  --grid: rgba(229, 238, 236, 0.06);
+  --crosshair: rgba(229, 238, 236, 0.35);
+  --axis: #82978f;
+  --ring: #a9c6ff;
+  --ui: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ui);
+  font-size: 14px;
+  line-height: 1.5;
+}
+body.dv.light-theme {
+  --bg: #eef3f1;
+  --panel: #ffffff;
+  --panel-2: #f4f8f7;
+  --panel-3: #e8f0ee;
+  --border: #d2dfdc;
+  --border-strong: #9fb4b0;
+  --text: #12201e;
+  --muted: #4a5f5b;
+  --strat: #2456c4;
+  --accent: #2456c4;
+  --cdi: #8f6408;
+  --bh: #6c7a76;
+  --bull: #0d7a49;
+  --bear: #c42a3b;
+  --amber: #8f6408;
+  --warn: #94560a;
+  --grid: rgba(18, 32, 30, 0.07);
+  --crosshair: rgba(18, 32, 30, 0.35);
+  --axis: #5b6f6b;
+  --ring: #2456c4;
+}
+body.dv select, body.dv .btn, body.dv input, body.dv button { font-family: var(--ui); }
+body.dv .kpi-val, body.dv .mkt-val, body.dv .mkt-chg, body.dv .v-num,
+body.dv .port-meta, body.dv .dom-legend, body.dv .slider-head span:last-child {
+  font-family: var(--ui);
+  font-variant-numeric: lining-nums proportional-nums;
+}
+/* Algarismos tabulares só onde há colunas a alinhar. */
+body.dv .cmp-table td.r { font-family: var(--mono); font-size: 11.5px; }
+body.dv .v-num small { font-size: 0.5em; font-weight: 700; letter-spacing: 0; margin-left: 4px; }
+
+/* Uma única animação: o splash. O resto entra sem coreografia. */
+body.dv .topbar, body.dv .disclaimer, body.dv .mkt-chip, body.dv .hud, body.dv .pane-wrap,
+body.dv .sidebar, body.dv .kpi { animation: none; will-change: auto; }
+body.dv .kpi:hover, body.dv .mkt-chip:hover { transform: none; }
+body.dv #splash { background: var(--bg); }
+body.dv #splash img { filter: none; }
+body.dv #splash span { font-family: var(--ui); color: var(--muted); letter-spacing: 0; }
+body.dv #splash .bar::after { background: var(--cdi); }
+
+/* Barra superior */
+body.dv .topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+}
+body.dv .brand { color: var(--text); font-size: 16px; font-weight: 800; letter-spacing: -0.02em; border-right-color: var(--border); }
+body.dv .ctrl-group { border-right-color: var(--border); }
+body.dv select, body.dv .btn, body.dv .mini-btn, body.dv .pill, body.dv .search-trigger,
+body.dv .field-in, body.dv .cmd-input, body.dv .cmd-item {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+body.dv select, body.dv .btn { border-radius: 7px; }
+body.dv .mini-btn, body.dv .pill { color: var(--muted); }
+body.dv .btn:hover, body.dv select:hover, body.dv .pill:hover, body.dv .mini-btn:hover,
+body.dv .search-trigger:hover, body.dv .cmd-item:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-3);
+  color: var(--text);
+}
+body.dv .tf-btn.active, body.dv .mini-btn.active, body.dv .pill.active, body.dv .btn.active {
+  background: color-mix(in srgb, var(--strat) 18%, var(--panel-2));
+  border-color: var(--strat);
+  color: var(--text);
+}
+body.dv .btn.cdi-on {
+  background: color-mix(in srgb, var(--cdi) 16%, var(--panel-2));
+  border-color: color-mix(in srgb, var(--cdi) 70%, transparent);
+  color: var(--cdi);
+}
+body.dv .btn.cdi-off {
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel-2));
+  border-color: var(--warn);
+  color: var(--warn);
+}
+body.dv .btn-tut {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+body.dv .btn-tut:hover { background: var(--muted); border-color: var(--muted); color: var(--bg); }
+body.dv .search-trigger { color: var(--muted); }
+body.dv .search-trigger kbd { border-color: var(--border); color: var(--muted); font-family: var(--mono); }
+body.dv :focus-visible,
+body.dv .btn:focus-visible, body.dv select:focus-visible, body.dv .pill:focus-visible,
+body.dv .mini-btn:focus-visible, body.dv .tab-btn:focus-visible, body.dv .mkt-chip:focus-visible,
+body.dv .help-dashboard:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Aviso de simulação: uma linha discreta, sem gradiente */
+body.dv .disclaimer {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+body.dv .disclaimer b { color: var(--warn); }
+body.dv .disclaimer .sep { color: var(--border-strong); }
+
+/* Faixa de mercado */
+body.dv .mkt-strip { background: var(--bg); padding: 12px; gap: 10px; border-bottom: 1px solid var(--border); }
+body.dv .mkt-chip {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  box-shadow: none;
+  align-items: flex-end;
+}
+body.dv .mkt-chip:hover { border-color: var(--border-strong); background: var(--panel-2); }
+body.dv .mkt-chip.active-mkt { border-color: var(--strat); box-shadow: inset 3px 0 0 var(--strat); }
+body.dv .mkt-name { color: var(--muted); font-weight: 500; font-size: 12px; letter-spacing: 0; }
+body.dv .mkt-val { color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -0.02em; margin-top: 2px; }
+body.dv .mkt-chg { font-size: 12.5px; font-weight: 600; }
+body.dv .mkt-chip .mkt-val.cdi-c, body.dv .mkt-chip .mkt-chg.cdi-c { color: var(--cdi); }
+
+/* Área de trabalho */
+body.dv .charts-col { background: var(--bg); border-right-color: var(--border); }
+body.dv .sidebar { background: var(--panel); border-left: 1px solid var(--border); }
+
+/* Veredito: a peça central da página */
+body.dv .plain-verdict {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  margin: 14px 12px 8px;
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 14px;
+}
+body.dv .plain-verdict .verdict-dot { display: none; }
+body.dv #verdictMsg { display: contents; }
+body.dv .v-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 20px;
+  border-right: 1px solid var(--border);
+}
+body.dv .v-num {
+  font-size: clamp(30px, 3.4vw, 44px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+body.dv .v-cap { color: var(--muted); font-size: 12.5px; }
+body.dv .v-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+body.dv .v-body p { margin: 0; line-height: 1.55; max-width: 68ch; color: var(--text); }
+body.dv .v-body strong { font-weight: 700; }
+body.dv .v-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 10px 4px 9px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+}
+body.dv .v-stamp::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+body.dv .v-stamp.bad { color: var(--bear); background: color-mix(in srgb, var(--bear) 10%, transparent); }
+body.dv .v-stamp.good { color: var(--bull); background: color-mix(in srgb, var(--bull) 10%, transparent); }
+body.dv .v-stamp.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+
+body.dv .help-dashboard {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-height: 36px;
+  margin: 0 12px 8px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--strat);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+body.dv .help-dashboard:hover { background: transparent; color: var(--text); }
+
+/* HUD de preço */
+body.dv .hud {
+  margin: 0 12px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+body.dv .hud-item span { color: var(--muted); }
+body.dv .hud strong { color: var(--text); }
+body.dv .hud .hud-up { color: var(--bull); }
+body.dv .hud .hud-dn { color: var(--bear); }
+body.dv .hud .hud-cdi { color: var(--cdi); }
+body.dv .hud .hud-acc { color: var(--strat); }
+
+/* Painéis de gráfico */
+body.dv .pane-wrap {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+body.dv .pane-wrap .pane-badge { background: transparent; color: var(--muted); }
+body.dv .pane-badge strong, body.dv .projection-heading h2 { color: var(--text); font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+body.dv #dataFreshness { color: var(--muted); }
+body.dv .chart-values div { border-color: var(--border); background: var(--panel-2); }
+body.dv .chart-values dd { font-variant-numeric: tabular-nums; }
+
+/* Barra lateral */
+body.dv .tabs { background: var(--panel); border-bottom: 1px solid var(--border); }
+body.dv .tab-btn { color: var(--muted); font-weight: 600; font-size: 12px; }
+body.dv .tab-btn:hover { color: var(--text); }
+body.dv .tab-btn.active { color: var(--text); border-bottom-color: var(--strat); background: transparent; }
+body.dv .section-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 22px 0 10px;
+}
+body.dv .tab-panel > .section-title:first-child { margin-top: 2px; }
+body.dv .kpi {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+body.dv .kpi:hover { border-color: var(--border-strong); }
+body.dv .kpi-label { color: var(--muted); font-size: 12px; }
+body.dv .kpi-val { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+body.dv .kpi-val.pos, body.dv .pos { color: var(--bull); }
+body.dv .kpi-val.neg, body.dv .neg { color: var(--bear); }
+body.dv .kpi-val.cdi-c, body.dv .cdi-c { color: var(--cdi); }
+body.dv .kpi-sub { color: var(--muted); font-size: 11.5px; }
+body.dv .tip { border-color: var(--border-strong); color: var(--muted); }
+body.dv .dom-bar { height: 8px; background: var(--panel-3); border-color: var(--border); }
+body.dv .dom-cdi { background: var(--cdi); }
+body.dv .dom-risk { background: var(--strat); }
+body.dv .dom-legend { color: var(--muted); font-size: 11.5px; }
+
+body.dv .gates-box, body.dv .port-card, body.dv .upload-box, body.dv details.param-fold, body.dv .tut-step {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+body.dv .gates-verdict { font-size: 12.5px; }
+body.dv .gate-row { border-top-color: var(--border); font-size: 12.5px; }
+body.dv .gate-pill { font-family: var(--mono); font-weight: 600; }
+body.dv .gate-ok { background: color-mix(in srgb, var(--bull) 16%, transparent); color: var(--bull); }
+body.dv .gate-fail { background: color-mix(in srgb, var(--bear) 16%, transparent); color: var(--bear); }
+body.dv .gate-na { background: var(--panel-3); color: var(--muted); }
+body.dv .port-head, body.dv details.param-fold summary { color: var(--text); }
+body.dv .port-desc, body.dv .fold-hint { color: var(--muted); }
+body.dv .cmp-table th { color: var(--muted); border-bottom-color: var(--border); }
+body.dv .cmp-table td { border-bottom-color: var(--border); }
+body.dv .cmp-row:hover { background: color-mix(in srgb, var(--strat) 10%, transparent); }
+body.dv .cmp-row.active-row { background: color-mix(in srgb, var(--strat) 18%, transparent); color: var(--text); }
+body.dv .b3-badge { background: color-mix(in srgb, var(--strat) 16%, transparent); color: var(--strat); font-family: var(--mono); }
+body.dv .b3-badge.isento { background: color-mix(in srgb, var(--cdi) 16%, transparent); color: var(--cdi); }
+body.dv .status-msg { background: color-mix(in srgb, var(--cdi) 8%, transparent); border-color: color-mix(in srgb, var(--cdi) 30%, transparent); color: var(--text); }
+body.dv input[type="range"] { accent-color: var(--strat); }
+body.dv #provFooter { color: var(--muted); border-top-color: var(--border); }
+
+/* Diálogos */
+body.dv .modal-backdrop { background: rgba(5, 10, 9, 0.72); }
+body.dv .modal-card, body.dv #infoDialog {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+body.dv .modal-head h3, body.dv .tut-step strong, body.dv .info-dialog-content h2 { color: var(--text); }
+body.dv .tut-step p { color: var(--text); }
+
+/* Rodapé e navegação móvel */
+body.dv .site-footer { background: var(--panel); border-top-color: var(--border); color: var(--muted); }
+body.dv .site-footer a { color: var(--strat); }
+body.dv .more-controls:hover { background: var(--panel-3); }
+@media (max-width: 768px) {
+  body.dv .mobile-nav { background: var(--bg); border-bottom: 1px solid var(--border); }
+  body.dv .mobile-nav a { background: var(--panel); color: var(--text); border-color: var(--border); font-weight: 600; }
+  body.dv .plain-verdict { grid-template-columns: 1fr; gap: 12px; margin: 10px; padding: 16px; }
+  body.dv .v-figure { padding-right: 0; padding-bottom: 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+  body.dv .help-dashboard { margin: 0 10px 6px; }
+  body.dv .mkt-strip { padding: 10px; gap: 8px; }
+  body.dv .mkt-chip { padding: 9px 11px; }
+  body.dv .mkt-val { font-size: 16px; }
+}
+body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
 </style>
 </head>
-<body>
+<body class="dv">
 <div id="splash" aria-hidden="true"><img src="icon.svg" alt=""><span>Dinero View</span><div class="bar"></div></div>
 <div class="app">
   <header class="topbar">
@@ -1238,7 +1573,7 @@ body.light-theme #dataFreshness { color:#475569; }
   <main id="chartArea" class="charts-col" tabindex="-1">
       <div id="plainVerdict" class="plain-verdict" aria-live="polite">
         <span id="verdictDot" class="verdict-dot warn"></span>
-        <span id="verdictMsg">Carregando resumo em português simples...</span>
+        <div id="verdictMsg">Carregando resumo em português simples...</div>
       </div>
 
       <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
@@ -1302,17 +1637,17 @@ body.light-theme #dataFreshness { color:#475569; }
 
       <div class="pane-wrap pane-eq">
         <div class="pane-badge">
-          <strong>Curva de Patrimônio (R$)</strong>
-          <span><span class="legend-dot" style="background:#2962ff"></span>Estratégia</span>
-          <span><span class="legend-dot" style="background:#10b981"></span>100% Selic</span>
-          <span><span class="legend-dot" style="background:#f59e0b"></span>Buy &amp; Hold</span>
+          <strong>Curva de patrimônio (R$)</strong>
+          <span><span class="legend-dot" style="background:var(--strat)"></span>Estratégia</span>
+          <span><span class="legend-dot" style="background:var(--cdi)"></span>100% Selic</span>
+          <span><span class="legend-dot" style="background:var(--bh)"></span>Buy &amp; Hold</span>
         </div>
         <canvas id="eqCanvas"></canvas>
       </div>
 
       <div class="pane-wrap pane-alloc">
         <div class="pane-badge">
-          <strong id="allocTitle">Alocação Diária: % Risco vs. % Caixa CDI</strong>
+          <strong id="allocTitle">Alocação diária: % em risco vs. % no caixa CDI</strong>
         </div>
         <div class="pane-actions">
           <button id="modeAllocBtn" class="mini-btn active" type="button">Alocação</button>
@@ -1325,22 +1660,22 @@ body.light-theme #dataFreshness { color:#475569; }
     <aside class="sidebar">
       <div class="tabs">
         <button class="tab-btn active" data-tab="metricsTab" type="button">Métricas</button>
-        <button class="tab-btn" data-tab="aporteTab" type="button">Meu Aporte</button>
+        <button class="tab-btn" data-tab="aporteTab" type="button">Meu aporte</button>
         <button class="tab-btn" data-tab="portfoliosTab" type="button">Carteiras BR</button>
         <button class="tab-btn" data-tab="b3Tab" type="button">B3 / ETFs</button>
         <button class="tab-btn" data-tab="importTab" type="button">CSV Local</button>
       </div>
 
       <div id="metricsTab" tabindex="-1" class="tab-panel active">
-        <div class="section-title">Desempenho em Reais (BRL)</div>
+        <div class="section-title">Desempenho em reais</div>
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">Retorno Estratégia</div>
+            <div class="kpi-label">Retorno da estratégia</div>
             <div class="kpi-val" id="kpiRet">—</div>
             <div class="kpi-sub" id="kpiFinal">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Selic / CDI Real</div>
+            <div class="kpi-label">Selic / CDI real</div>
             <div class="kpi-val cdi-c" id="kpiCdi">—</div>
             <div class="kpi-sub" id="kpiPctCdi">—</div>
           </div>
@@ -1355,12 +1690,12 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-sub" id="kpiDd">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Exposição Média</div>
+            <div class="kpi-label">Exposição média</div>
             <div class="kpi-val" id="kpiExp">—</div>
             <div class="kpi-sub" id="kpiCashTime">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Custos &amp; Trades</div>
+            <div class="kpi-label">Custos e trades</div>
             <div class="kpi-val" id="kpiFees">—</div>
             <div class="kpi-sub" id="kpiTrades">—</div>
           </div>
@@ -1378,7 +1713,7 @@ body.light-theme #dataFreshness { color:#475569; }
           </div>
         </div>
 
-        <div class="section-title">Auditoria dos 4 Gates (Diário Real)</div>
+        <div class="section-title">Auditoria dos 4 Gates · diário real</div>
         <div class="gates-box" id="gatesPanel" tabindex="-1">
           <div class="gates-verdict">
             <span id="gatesVerdictText">Carregando...</span>
@@ -1387,7 +1722,7 @@ body.light-theme #dataFreshness { color:#475569; }
           <div id="gatesRows"></div>
         </div>
 
-        <div class="section-title">Overlays no Gráfico</div>
+        <div class="section-title">Camadas no gráfico</div>
         <div class="overlay-pills">
           <button class="pill active" data-ov="ema20" type="button">EMA 20</button>
           <button class="pill active" data-ov="ema100" type="button">EMA 100</button>
@@ -1396,7 +1731,7 @@ body.light-theme #dataFreshness { color:#475569; }
           <button class="pill active" data-ov="signals" type="button">Sinais &amp; Zona</button>
         </div>
         <details class="param-fold">
-          <summary><span>Ajustar Capital, Taxas e Peso Máximo</span><span class="fold-hint">expandir</span></summary>
+          <summary><span>Ajustar capital, taxas e peso máximo</span><span class="fold-hint">expandir</span></summary>
         <div class="slider-row">
           <div class="slider-head"><span>Capital Inicial</span><span id="capLabel">R$ 10.000</span></div>
           <input id="capSlider" type="range" min="1000" max="100000" step="1000" value="10000">
@@ -1411,7 +1746,7 @@ body.light-theme #dataFreshness { color:#475569; }
         </div>
         </details>
 
-        <div class="section-title">Comparar Todas as Estratégias (Clique para abrir)</div>
+        <div class="section-title">Comparar estratégias · clique para abrir</div>
         <table class="cmp-table" aria-label="Comparação lado a lado das estratégias">
           <thead>
             <tr><th>Estratégia</th><th class="r">Ret.</th><th class="r">Exc.CDI</th><th class="r">DD</th></tr>
@@ -1422,7 +1757,7 @@ body.light-theme #dataFreshness { color:#475569; }
 
 
       <div id="aporteTab" tabindex="-1" class="tab-panel">
-        <div class="section-title">Acompanhar Meu Investimento</div>
+        <div class="section-title">Acompanhar meu investimento</div>
         <div class="form-row">
           <div>
             <label class="field-lbl" for="aporteDate">Data da Entrada</label>
@@ -1448,10 +1783,10 @@ body.light-theme #dataFreshness { color:#475569; }
           <button id="clearAporteBtn" class="btn" type="button">Limpar</button>
         </div>
 
-        <div class="section-title">Variação Desde a Entrada</div>
+        <div class="section-title">Variação desde a entrada</div>
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">Saldo Atual</div>
+            <div class="kpi-label">Saldo atual</div>
             <div class="kpi-val" id="apSaldo">—</div>
             <div class="kpi-sub" id="apLucro">—</div>
           </div>
@@ -1461,12 +1796,12 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-sub" id="apPrecoRef">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Mesmo Valor no CDI</div>
+            <div class="kpi-label">Mesmo valor no CDI</div>
             <div class="kpi-val cdi-c" id="apCdi">—</div>
             <div class="kpi-sub" id="apDiffCdi">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Pico / Pior Queda</div>
+            <div class="kpi-label">Pico / pior queda</div>
             <div class="kpi-val" id="apPeak">—</div>
             <div class="kpi-sub" id="apDd">—</div>
           </div>
@@ -1477,13 +1812,13 @@ body.light-theme #dataFreshness { color:#475569; }
       </div>
 
       <div id="portfoliosTab" class="tab-panel">
-        <div class="section-title">6 Carteiras Multi-Ativo (CDI + USD + BTC)</div>
+        <div class="section-title">6 carteiras multiativo (CDI + USD + BTC)</div>
         <div class="port-list" id="portList"></div>
       </div>
 
 
       <div id="b3Tab" class="tab-panel">
-        <div class="section-title">Universo B3 (TradingView Brasil)</div>
+        <div class="section-title">Universo B3</div>
         <div class="b3-filter">
           <button id="b3AllBtn" class="mini-btn active" type="button">Todos</button>
           <button id="b3AcaoBtn" class="mini-btn" type="button">Ações B3</button>
@@ -1491,7 +1826,7 @@ body.light-theme #dataFreshness { color:#475569; }
         </div>
         <div class="kpi-grid" style="margin-bottom:10px;">
           <div class="kpi">
-            <div class="kpi-label">Regra Ações Swing</div>
+            <div class="kpi-label">Regra ações swing</div>
             <div class="kpi-val cdi-c" style="font-size:12.5px;">Isento &le; R$ 20k/mês</div>
             <div class="kpi-sub">Acima: 15% s/ lucro</div>
           </div>
@@ -1565,6 +1900,14 @@ body.light-theme #dataFreshness { color:#475569; }
 
 <script>
 const EMBEDDED_DATA = __EMBEDDED_DATA__;
+// Cores dos gráficos vêm dos tokens CSS do tema ativo (escuro/claro).
+const tok = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
+const tokA = (name, a) => {
+  let h = tok(name).replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const v = parseInt(h, 16);
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+};
 (function esconderSplash() {
   const splash = document.getElementById('splash');
   if (!splash) return;
@@ -1992,7 +2335,7 @@ function renderGatesPanel() {
     return;
   }
   vEl.textContent = g.overall ? 'APROVADA NOS 4 GATES' : 'REPROVADA NOS 4 GATES';
-  vEl.style.color = g.overall ? '#6ee7b7' : '#fca5a5';
+  vEl.style.color = g.overall ? 'var(--bull)' : 'var(--bear)';
   dEl.textContent = (g.source ? g.source.split(' ')[0] + ' · ' : '') + (g.timestamp || '');
   const items = [
     { lbl: `G1 · Treino (PF ${g.g1_pf.toFixed(2)} | Platô ${g.g1_plato.toFixed(0)}%)`, ok: g.g1_ok },
@@ -2044,12 +2387,14 @@ function updateSidebarKPIs() {
   if (vMsg && vDot) {
     const stratName = document.getElementById('strategySelect').selectedOptions[0].textContent;
     const gRec = (EMBEDDED_DATA.gatesByKey || {})[`${state.asset}|${state.strategy}`];
-    const gateTxt = gRec ? (gRec.overall ? 'aprovada nos 4 Gates' : 'reprovada nos 4 Gates (não operar real)') : 'sem rodada nos 4 Gates';
-    const cdiCmp = m.excessCdi >= 0
-      ? `superou o CDI em +${m.excessCdi.toFixed(2).replace('.', ',')} p.p.`
-      : `ficou ${Math.abs(m.excessCdi).toFixed(2).replace('.', ',')} p.p. abaixo do CDI (${fmtPct(m.cdiPct)})`;
-    vMsg.innerHTML = `<strong>Leitura rápida:</strong> com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong> — ${cdiCmp}, contra <strong>${fmtPct(m.bhPct)}</strong> de só segurar o ativo. Status: <strong>${gateTxt}</strong>.`;
-    vDot.className = 'verdict-dot ' + (m.excessCdi >= 0 && gRec && gRec.overall ? 'good' : (m.retPct > 0 ? 'warn' : 'bad'));
+    const gateTxt = gRec ? (gRec.overall ? 'Aprovada nos 4 Gates' : 'Reprovada nos 4 Gates · não operar com dinheiro real') : 'Sem rodada nos 4 Gates';
+    const gateCls = gRec ? (gRec.overall ? 'good' : 'bad') : 'warn';
+    const exc = m.excessCdi;
+    const excTxt = (exc >= 0 ? '+' : '−') + Math.abs(exc).toFixed(2).replace('.', ',') + '<small>p.p.</small>';
+    vMsg.innerHTML = `<div class="v-figure"><span class="v-num ${exc >= 0 ? 'pos' : 'neg'}">${excTxt}</span><span class="v-cap">contra o CDI no período</span></div>`
+      + `<div class="v-body"><span class="v-stamp ${gateCls}">${gateTxt}</span>`
+      + `<p>Com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong>. O CDI rendeu <strong>${fmtPct(m.cdiPct)}</strong> e só segurar o ativo deu <strong>${fmtPct(m.bhPct)}</strong>.</p></div>`;
+    vDot.className = 'verdict-dot ' + (exc >= 0 && gRec && gRec.overall ? 'good' : (m.retPct > 0 ? 'warn' : 'bad'));
   }
 
   set('kpiFees', m.feesPct.toFixed(2).replace('.', ',') + '%');
@@ -2210,9 +2555,9 @@ function prepCanvas(canvas) {
 function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
   const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.strokeStyle = tok('--grid');
   ctx.lineWidth = 1;
-  ctx.fillStyle = '#848e9c';
+  ctx.fillStyle = tok('--axis');
   ctx.font = '11px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -2234,7 +2579,7 @@ function drawCrosshair(ctx, h, start, end, plotW) {
   const step = plotW / Math.max(count, 1);
   const x = PAD_L + (state.hoverIdx - start + 0.5) * step;
   ctx.save();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.strokeStyle = tok('--crosshair');
   ctx.setLineDash([4, 4]);
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -2294,7 +2639,7 @@ function renderMainPane() {
       const wt = pos[i];
       if (wt > 0.01) {
         const x = PAD_L + (i - start) * step;
-        ctx.fillStyle = `rgba(41, 98, 255, ${(0.04 + wt * 0.10).toFixed(3)})`;
+        ctx.fillStyle = tokA('--strat', (0.04 + wt * 0.12).toFixed(3));
         ctx.fillRect(x, PAD_T, Math.max(step, 1), plotH);
       }
     }
@@ -2316,8 +2661,8 @@ function renderMainPane() {
   if (state.chartType === 'area') {
     ctx.save();
     const grad = ctx.createLinearGradient(0, PAD_T, 0, h - PAD_B);
-    grad.addColorStop(0, 'rgba(41, 98, 255, 0.32)');
-    grad.addColorStop(1, 'rgba(41, 98, 255, 0.01)');
+    grad.addColorStop(0, tokA('--strat', 0.32));
+    grad.addColorStop(1, tokA('--strat', 0.01));
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(PAD_L + 0.5 * step, h - PAD_B);
@@ -2328,13 +2673,13 @@ function renderMainPane() {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-    drawLine(ctx, ohlc.c, start, end, plotW, plotH, minP, maxP, '#2962ff', 2.0);
+    drawLine(ctx, ohlc.c, start, end, plotW, plotH, minP, maxP, tok('--strat'), 2.0);
   } else {
   const bodyW = Math.max(1.2, Math.min(10, step * 0.68));
   for (let i = start; i < end; i++) {
     const x = PAD_L + (i - start + 0.5) * step;
     const up = ohlc.c[i] >= ohlc.o[i];
-    const col = up ? '#26a69a' : '#ef5350';
+    const col = up ? tok('--bull') : tok('--bear');
     ctx.strokeStyle = col;
     ctx.fillStyle = col;
     ctx.lineWidth = 1;
@@ -2359,12 +2704,12 @@ function renderMainPane() {
       if (prev === 0 && cur > 0) {
         const x = PAD_L + (i - start + 0.5) * step;
         const y = Math.min(h - PAD_B - 6, yOf(ohlc.l[i]) + 10);
-        ctx.fillStyle = '#10b981';
+        ctx.fillStyle = tok('--bull');
         ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x - 4.5, y + 2); ctx.lineTo(x + 4.5, y + 2); ctx.closePath(); ctx.fill();
       } else if (prev > 0 && cur === 0) {
         const x = PAD_L + (i - start + 0.5) * step;
         const y = Math.max(PAD_T + 8, yOf(ohlc.h[i]) - 10);
-        ctx.fillStyle = '#ef5350';
+        ctx.fillStyle = tok('--bear');
         ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.lineTo(x - 4.5, y - 2); ctx.lineTo(x + 4.5, y - 2); ctx.closePath(); ctx.fill();
       }
     }
@@ -2376,10 +2721,10 @@ function renderMainPane() {
     const entry = ohlc.c[end - 1];
     const atr = atr14[end - 1] || entry * 0.02;
     const levels = [
-      { price: entry + 3 * atr, label: 'Alvo 2R', color: '#10b981' },
+      { price: entry + 3 * atr, label: 'Alvo 2R', color: tok('--bull') },
       { price: entry + 1.5 * atr, label: 'Alvo 1R', color: '#a3e635' },
-      { price: entry, label: 'Entrada', color: '#60a5fa' },
-      { price: Math.max(entry - 1.5 * atr, entry * 0.90), label: 'Stop', color: '#ef5350' },
+      { price: entry, label: 'Entrada', color: tok('--strat') },
+      { price: Math.max(entry - 1.5 * atr, entry * 0.90), label: 'Stop', color: tok('--bear') },
     ];
     ctx.save();
     ctx.setLineDash([5, 4]);
@@ -2412,7 +2757,7 @@ function renderMainPane() {
       const bx = Math.min(PAD_L + plotW - tw - 2, Math.max(PAD_L + 2, ax + 4));
       ctx.fillStyle = 'rgba(245, 158, 11, 0.92)';
       ctx.fillRect(bx, PAD_T + 22, tw, 16);
-      ctx.fillStyle = '#0f131a';
+      ctx.fillStyle = tok('--bg');
       ctx.textAlign = 'left';
       ctx.fillText(lbl, bx + 5, PAD_T + 33);
     }
@@ -2427,7 +2772,7 @@ function renderMainPane() {
   }
   ctx.restore();
   // Date axis
-  ctx.fillStyle = '#848e9c';
+  ctx.fillStyle = tok('--axis');
   ctx.font = '11px "JetBrains Mono", monospace';
   const xTicks = Math.min(6, Math.max(1, Math.floor(plotW / 100)));
   for (let t = 0; t <= xTicks; t++) {
@@ -2472,7 +2817,7 @@ function renderProjection() {
   });
   setChartValues(document.getElementById('projectionValues'), [
     { price: vc.p10.at(-1), label: 'P10 · percentil 10' },
-    { price: vc.p50.at(-1), label: 'P50 · mediana', color: '#60a5fa' },
+    { price: vc.p50.at(-1), label: 'P50 · mediana', color: tok('--strat') },
     { price: vc.p90.at(-1), label: 'P90 · percentil 90' },
   ], decimals);
   document.getElementById('coneReadout').textContent =
@@ -2489,7 +2834,7 @@ function renderProjection() {
   drawGridY(ctx, w, h, min, max, value => value.toLocaleString('pt-BR', {
     maximumFractionDigits: decimals,
   }), 3);
-  ctx.fillStyle = 'rgba(59, 130, 246, 0.26)';
+  ctx.fillStyle = tokA('--strat', 0.22);
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(vc.p90[0]));
   for (let day = 1; day <= vc.horizon; day++) ctx.lineTo(xOf(day), yOf(vc.p90[day]));
@@ -2497,7 +2842,7 @@ function renderProjection() {
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = '#60a5fa';
+  ctx.strokeStyle = tok('--strat');
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(vc.p50[0]));
@@ -2505,7 +2850,7 @@ function renderProjection() {
   ctx.stroke();
 
   const mid = Math.floor(vc.horizon / 2);
-  ctx.fillStyle = '#848e9c';
+  ctx.fillStyle = tok('--axis');
   ctx.textAlign = 'left';
   ctx.fillText('Dia 0', xOf(0), h - 8);
   ctx.textAlign = 'center';
@@ -2531,9 +2876,9 @@ function renderEquityPane() {
   minV -= pad; maxV += pad;
 
   drawGridY(ctx, w, h, minV, maxV, v => (v / 1000).toFixed(1) + 'k', 3);
-  drawLine(ctx, bhEq, start, end, plotW, plotH, minV, maxV, 'rgba(245,158,11,0.75)', 1.3);
-  drawLine(ctx, cdiEq, start, end, plotW, plotH, minV, maxV, '#10b981', 1.6, [5, 3]);
-  drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, '#2962ff', 2.2);
+  drawLine(ctx, bhEq, start, end, plotW, plotH, minV, maxV, tok('--bh'), 1.3);
+  drawLine(ctx, cdiEq, start, end, plotW, plotH, minV, maxV, tok('--cdi'), 1.7, [5, 3]);
+  drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, tok('--strat'), 2.2);
   drawCrosshair(ctx, h, start, end, plotW);
 }
 
@@ -2548,26 +2893,26 @@ function renderAllocPane() {
   const step = plotW / Math.max(count, 1);
 
   if (state.allocMode === 'alloc') {
-    document.getElementById('allocTitle').textContent = 'Alocação Diária: % Risco (Azul) vs. % Caixa CDI (Verde)';
+    document.getElementById('allocTitle').textContent = 'Alocação diária: % em risco (azul) vs. % no caixa CDI (dourado)';
     drawGridY(ctx, w, h, 0, 100, v => Math.round(v) + '%', 2);
     for (let i = start; i < end; i++) {
       const x = PAD_L + (i - start) * step;
       const riskH = pos[i] * plotH;
       const cashH = plotH - riskH;
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+      ctx.fillStyle = tokA('--cdi', 0.13);
       ctx.fillRect(x, PAD_T, Math.max(step, 1), cashH);
-      ctx.fillStyle = 'rgba(41, 98, 255, 0.65)';
+      ctx.fillStyle = tokA('--strat', 0.7);
       ctx.fillRect(x, PAD_T + cashH, Math.max(step, 1), riskH);
     }
   } else {
-    document.getElementById('allocTitle').textContent = 'Drawdown da Estratégia (%)';
+    document.getElementById('allocTitle').textContent = 'Drawdown da estratégia (%)';
     let minD = -1;
     for (let i = start; i < end; i++) if (dd[i] < minD) minD = dd[i];
     minD = Math.min(minD * 1.15, -2);
     drawGridY(ctx, w, h, minD, 0, v => v.toFixed(0) + '%', 2);
     // Filled area under 0%
     ctx.save();
-    ctx.fillStyle = 'rgba(239, 83, 80, 0.22)';
+    ctx.fillStyle = tokA('--bear', 0.2);
     ctx.beginPath();
     ctx.moveTo(PAD_L, PAD_T);
     for (let i = start; i < end; i++) {
@@ -2579,7 +2924,7 @@ function renderAllocPane() {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-    drawLine(ctx, dd, start, end, plotW, plotH, minD, 0, '#ef5350', 1.6);
+    drawLine(ctx, dd, start, end, plotW, plotH, minD, 0, tok('--bear'), 1.6);
   }
   drawCrosshair(ctx, h, start, end, plotW);
 }
@@ -2910,7 +3255,7 @@ const TUT_STEPS = [
   },
   {
     title: '2. O botão Caixa Selic Real (BR) vs. Caixa 0%',
-    body: 'Clique no botão verde no topo para alternar entre o paradigma brasileiro (dinheiro fora do risco rende Selic todo dia) e o paradigma antigo (caixa a 0%). Observe a linha azul da estratégia no gráfico do meio saltar para perto da linha verde tracejada do CDI.'
+    body: 'Clique no botão dourado no topo para alternar entre o paradigma brasileiro (dinheiro fora do risco rende Selic todo dia) e o paradigma antigo (caixa a 0%). Observe a linha azul da estratégia no gráfico do meio saltar para perto da linha dourada tracejada do CDI.'
   },
   {
     title: '3. Muralha de Risco v2 no último candle',
