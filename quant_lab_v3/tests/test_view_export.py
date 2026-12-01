@@ -39,10 +39,22 @@ class TestDineroViewExport(unittest.TestCase):
         self.assertIn('"provenance"', html)
         self.assertIn("Bonferroni", html)
 
-    def test_consistencia_docs_index_com_journal_e_csvs(self) -> None:
-        """Garante que docs/index.html publicado bate 100% com journal.jsonl e hashes SHA-256 dos CSVs."""
-        self.assertTrue(DOCS_INDEX.exists(), "docs/index.html não encontrado.")
+    def test_docs_index_usa_o_template_atual(self) -> None:
         html = DOCS_INDEX.read_text(encoding="utf-8")
+        placeholder, count = re.subn(
+            r"(?m)^const EMBEDDED_DATA = \{[^\n]+\};$",
+            "const EMBEDDED_DATA = __EMBEDDED_DATA__;",
+            html,
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(placeholder, TEMPLATE.read_text(encoding="utf-8"))
+
+    def test_consistencia_html_gerado_com_journal_e_csvs(self) -> None:
+        # O HTML publicado guarda o diário do job que o gerou. Valide os dados e
+        # hashes de uma geração feita com as fontes disponíveis nesta execução.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = build_dinero_view_html(Path(tmp) / "view.html")
+            html = out.read_text(encoding="utf-8")
         m = re.search(r"const EMBEDDED_DATA = (\{.*?\});\n", html)
         self.assertIsNotNone(m, "EMBEDDED_DATA não encontrado em docs/index.html.")
         embedded = json.loads(m.group(1))
