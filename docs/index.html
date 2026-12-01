@@ -1054,6 +1054,74 @@ body.light-theme .plain-verdict {
 @media (max-width: 768px) {
   .projection-heading .btn { min-height: 42px; }
 }
+
+/* Visual refinement for the research workspace. */
+body { background:#080e18; color:#e9eef8; }
+.topbar { background:#101a29; border-bottom:1px solid #263347; box-shadow:0 8px 24px rgba(0,0,0,.16); }
+.brand { letter-spacing:-.035em; }
+.disclaimer { background:#141d2a; border-bottom:1px solid #263347; }
+.mkt-strip { gap:10px; padding:12px; }
+.mkt-chip { background:#111c2b; border:1px solid #2a3a50; border-radius:12px; padding:13px 14px; }
+.mkt-chip.active-mkt { border-color:#34d399; box-shadow:inset 0 0 0 1px rgba(52,211,153,.18); }
+.mkt-name { color:#b2c1d4; font-weight:600; }
+.mkt-val { letter-spacing:-.025em; }
+.plain-verdict { margin:12px; border:1px solid #2a3a50; border-radius:12px; background:#101e2a; line-height:1.55; }
+.hud { margin:0 12px 12px; border:1px solid #26374b; border-radius:12px; background:#101a28; padding:12px 14px; }
+.charts-col { background:#0a111c; }
+.pane-wrap { background:#101a28; border:1px solid #26374b; border-radius:14px; margin:0 12px 12px; width:calc(100% - 24px); overflow:hidden; }
+.pane-wrap .pane-badge { background:transparent; border:0; padding:8px 2px; }
+.pane-badge strong, .projection-heading h2 { font-size:14px; letter-spacing:-.015em; }
+.chart-controls { padding:2px 12px 6px; }
+.btn, select, .pill, .mini-btn { border-radius:8px; border-color:#34465e; }
+.btn:hover, select:hover, .pill:hover, .mini-btn:hover { border-color:#6f8db0; }
+.btn:focus-visible, select:focus-visible, .pill:focus-visible, .mini-btn:focus-visible, .tab-btn:focus-visible { outline:3px solid #82b5ff; outline-offset:2px; }
+.tf-btn.active, .mini-btn.active, .pill.active { border-color:#6ca4ff; background:#1d3b69; color:#fff; }
+.sidebar { background:#101a28; border-left:1px solid #26374b; }
+.tabs { background:#101a28; }
+.tab-btn.active { color:#a9caff; border-bottom-color:#70aaff; }
+.kpi { border-radius:11px; background:#152234; border:1px solid #2a3a50; }
+.section-title { letter-spacing:.04em; }
+body.light-theme .pane-wrap, body.light-theme .sidebar, body.light-theme .tabs { background:#fff; border-color:#cbd5e1; }
+body.light-theme .hud, body.light-theme .mkt-chip, body.light-theme .kpi { background:#f4f7fb; border-color:#cbd5e1; }
+body.light-theme .mkt-name { color:#475569; }
+@media (max-width:768px) {
+  .topbar { padding:12px; }
+  .mkt-strip { padding:10px; gap:8px; }
+  .mkt-chip { padding:11px; }
+  .pane-wrap { margin:0 10px 10px; width:calc(100% - 20px); }
+  .plain-verdict { margin:10px; }
+  .hud { margin:0 10px 10px; }
+  .chart-controls button { min-height:44px; }
+}
+
+body.light-theme { background:#edf2f7; color:#17253a; }
+body.light-theme .topbar, body.light-theme .charts-col, body.light-theme .disclaimer { background:#f4f7fb; color:#17253a; }
+body.light-theme .hud { color:#24364d; }
+body.light-theme .hud strong { color:#17253a; }
+body.light-theme .hud .hud-up, body.light-theme .hud .hud-cdi { color:#087554; }
+body.light-theme .hud .hud-dn { color:#b42335; }
+body.light-theme .hud .hud-acc { color:#1d4e89; }
+body.light-theme .mini-btn { color:#334155; background:#fff; border-color:#94a3b8; }
+body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-theme .pill.active { color:#fff; background:#174a91; }
+body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
+
+body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
+body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut { background:#174a78; color:#fff; border-color:#174a78; }
+body.light-theme .disclaimer b { color:inherit; }
+body.light-theme .section-title { color:#475569; }
+body.light-theme .cmp-row.active-row { background:#e1edff; color:#17253a; }
+body.light-theme .gate-ok { color:#047857; }
+body.light-theme .gate-fail { color:#be123c; }
+body.light-theme .site-footer a { color:#174a91; }
+@media (max-width:768px) {
+  .topbar { padding:8px; }
+  .mkt-strip { padding:8px; }
+  .mkt-chip { padding:8px 10px; }
+  .plain-verdict { padding:8px 10px; }
+  .hud { padding:8px 10px; }
+}
+body:not(.light-theme) { --bear:#fb7185; }
+body.light-theme #gatesVerdictText { color:#17253a !important; }
 </style>
 </head>
 <body>
