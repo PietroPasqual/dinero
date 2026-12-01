@@ -97,7 +97,6 @@ concurrency:
 jobs:
   quant-lab:
     runs-on: ubuntu-latest
-    environment: github-pages
     defaults:
       run:
         working-directory: quant_lab_v3
@@ -160,6 +159,7 @@ jobs:
       - name: Atualizar Dinero View (docs/index.html e experiments/dinero_view.html)
         run: |
           python cli.py atualizar-dados --days 730 --out ../docs/index.html
+          cp ../docs/index.html experiments/dinero_view.html
 
       - name: Publicar atualização automática do GitHub Pages
         if: github.ref == 'refs/heads/main'
@@ -181,9 +181,6 @@ jobs:
         with:
           path: docs
 
-      - name: Publicar painel atualizado
-        if: github.ref == 'refs/heads/main'
-        uses: actions/deploy-pages@v4
 
       - name: Publicar resumo legível no celular (Job Summary)
         run: |
@@ -214,3 +211,24 @@ jobs:
             quant_lab_v3/experiments/dinero_view.html
             docs/index.html
           if-no-files-found: ignore
+
+  publish-pages:
+    if: github.ref == 'refs/heads/main'
+    needs: quant-lab
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - name: Aguardar disponibilidade do artefato
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 12); do
+            count=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length')
+            if [ "$count" = "1" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Artefato do painel não ficou disponível."
+          exit 1
+      - name: Publicar painel atualizado
+        uses: actions/deploy-pages@v4
