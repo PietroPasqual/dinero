@@ -258,6 +258,9 @@ def sincronizar_etfs_b3(
     for tk in tickers:
         try:
             df = fetch_b3_klines(ticker=tk, days=days)
+            # Usa apenas pregões anteriores ao dia corrente em São Paulo.
+            today = pd.Timestamp.now(tz="America/Sao_Paulo").date()
+            df = df.loc[pd.to_datetime(df["timestamp"], utc=True).dt.tz_convert("America/Sao_Paulo").dt.date < today]
             if len(df) >= 30:
                 dest = out_dir / f"{tk}-1d.csv"
                 df.to_csv(dest, index=False)

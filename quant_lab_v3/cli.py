@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 from dataclasses import replace
@@ -344,8 +345,33 @@ def _executar(args: argparse.Namespace) -> None:
         st = sincronizar_dados_diarios_br(days=args.days)
         for k, v in st.items():
             print(f"   • {k:16s}: {v}")
-        out = build_dinero_view_html(Path(args.out))
-        print(f"\nDinero View regenerado em: {out}")
+        if not st.get("BASE_BR", "").startswith("OK"):
+            raise SystemExit("Atualização recusada. A base anterior foi preservada.")
+        target = Path(args.out)
+        previous = None
+        if target.is_file():
+            match = re.search(r"(?m)^const EMBEDDED_DATA = (\{[^\n]+\});$", target.read_text(encoding="utf-8"))
+            if match:
+                previous = json.loads(match.group(1))
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            candidate = build_dinero_view_html(Path(tmp) / "view.html")
+            html = candidate.read_text(encoding="utf-8")
+            match = re.search(r"(?m)^const EMBEDDED_DATA = (\{[^\n]+\});$", html)
+            current = json.loads(match.group(1))
+            if previous and current["dates"][-1] < previous["dates"][-1]:
+                raise SystemExit("Atualização recusada: dados recebidos anteriores aos dados publicados.")
+            if previous:
+                if not Path("experiments/journal.jsonl").exists():
+                    current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
+                for ticker, asset in previous.get("extraAssets", {}).items():
+                    candidate_asset = current.get("extraAssets", {}).get(ticker)
+                    if not candidate_asset or candidate_asset["dates"][-1] < asset["dates"][-1]:
+                        current.setdefault("extraAssets", {})[ticker] = asset
+                html = html[:match.start(1)] + json.dumps(current, separators=(",", ":")) + html[match.end(1):]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(html, encoding="utf-8")
+        print(f"\nDinero View regenerado em: {target}")
         return
 
     if args.command == "b3-sync":

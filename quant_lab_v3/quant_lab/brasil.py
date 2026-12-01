@@ -11,6 +11,8 @@ gestão sistemática e alocação patrimonial funcionam no Brasil:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from os import name as os_name
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -587,49 +589,115 @@ def fetch_bcb_series_sgs(codigo_serie: int, data_inicial_ddmmyyyy: str, data_fin
     return out.dropna(subset=["data", "valor"]).drop_duplicates("data", keep="last").sort_values("data").reset_index(drop=True)
 
 
+@contextmanager
+def _travar_publicacao_live(live_dir: Path):
+    with (live_dir / ".publicacao.lock").open("a+b") as lock:
+        if os_name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+
 def sincronizar_dados_diarios_br(days: int = 730, pasta_live: Path | None = None) -> dict[str, str]:
-    """Atualiza BTC/BRL, USDT/BRL (Binance), Selic+PTAX (BCB) e ETFs da B3 em validacao/live/ sem tocar nos CSVs congelados."""
+    """Recebe e valida o conjunto antes de substituir a base diária."""
     from datetime import datetime, timedelta, timezone
+    from tempfile import TemporaryDirectory
     from .b3 import sincronizar_etfs_b3
     from .data_loader import fetch_binance_klines
 
     live_dir = pasta_live or (Path(__file__).resolve().parent.parent / "validacao" / "live")
     live_dir.mkdir(parents=True, exist_ok=True)
     status: dict[str, str] = {}
-
-    for sym in ("BTCBRL", "USDTBRL"):
-        try:
-            df_k = fetch_binance_klines(symbol=sym, interval="1d", days=days, market="spot")
-            if len(df_k) >= 30:
-                dest = live_dir / f"{sym}-1d-latest.csv"
-                df_k.to_csv(dest, index=False)
-                status[sym] = f"OK ({len(df_k)} barras -> {dest.name})"
-            else:
-                status[sym] = f"IGNORADO ({len(df_k)} barras)"
-        except Exception as exc:
-            status[sym] = f"ERRO ({type(exc).__name__}: {exc})"
-
     try:
-        hoje = datetime.now(timezone.utc)
-        ini = hoje - timedelta(days=int(days) + 15)
-        d_ini = ini.strftime("%d/%m/%Y")
-        d_fim = hoje.strftime("%d/%m/%Y")
-        ptax = fetch_bcb_series_sgs(1, d_ini, d_fim).rename(columns={"valor": "ptax_venda"})
-        selic = fetch_bcb_series_sgs(11, d_ini, d_fim).rename(columns={"valor": "selic_pct_dia"})
-        bcb = ptax.merge(selic, on="data", how="outer").sort_values("data").reset_index(drop=True)
-        bcb["ptax_venda"] = bcb["ptax_venda"].ffill().bfill()
+        now = datetime.now(timezone.utc)
+        yesterday = pd.Timestamp(now).normalize() - pd.Timedelta(days=1)
+        frames = {}
+        for symbol in ("BTCBRL", "USDTBRL"):
+            data = fetch_binance_klines(symbol=symbol, interval="1d", days=days, market="spot", cache_dir=None)
+            stamps = pd.to_datetime(data["timestamp"], utc=True)
+            prices = data[["open", "high", "low", "close"]].apply(pd.to_numeric)
+            if (len(data) < max(60, days - 10) or stamps.iloc[-1] != yesterday
+                    or not stamps.is_monotonic_increasing or stamps.duplicated().any()
+                    or not np.isfinite(prices).all().all() or (prices <= 0).any().any()
+                    or (prices["low"] > prices[["open", "close"]].min(axis=1)).any()
+                    or (prices["high"] < prices[["open", "close"]].max(axis=1)).any()
+                    or not stamps.diff().iloc[1:].eq(pd.Timedelta(days=1)).all()):
+                raise ValueError(f"{symbol}: candles incompletos ou inválidos.")
+            frames[symbol] = data
+            status[symbol] = f"OK ({len(data)} candles até {stamps.iloc[-1]:%d/%m/%Y})"
+
+        initial = now - timedelta(days=int(days) + 15)
+        ptax = fetch_bcb_series_sgs(1, initial.strftime("%d/%m/%Y"), now.strftime("%d/%m/%Y")).rename(columns={"valor": "ptax_venda"})
+        selic = fetch_bcb_series_sgs(11, initial.strftime("%d/%m/%Y"), now.strftime("%d/%m/%Y")).rename(columns={"valor": "selic_pct_dia"})
+        for label, series in (("PTAX", ptax), ("Selic", selic)):
+            dates = pd.to_datetime(series["data"])
+            if (len(series) < days * 0.55 or dates.duplicated().any()
+                    or not dates.is_monotonic_increasing
+                    or dates.diff().iloc[1:].max() > pd.Timedelta(days=7)
+                    or not np.isfinite(series.iloc[:, 1]).all()):
+                raise ValueError(f"BCB: série {label} incompleta ou inválida.")
+        last_common = min(ptax["data"].iloc[-1], selic["data"].iloc[-1])
+        if pd.Timestamp(last_common) < pd.Timestamp(now.date()) - pd.Timedelta(days=7):
+            raise ValueError(f"BCB sem publicação recente (última data comum: {last_common}).")
+        bcb = ptax.merge(selic, on="data", how="outer", validate="one_to_one").sort_values("data")
+        bcb = bcb.loc[bcb["data"] <= last_common].copy()
+        bcb["ptax_venda"] = bcb["ptax_venda"].ffill()
         bcb["selic_pct_dia"] = bcb["selic_pct_dia"].fillna(0.0)
-        dest_bcb = live_dir / "BCB-latest.csv"
-        bcb.to_csv(dest_bcb, index=False)
-        status["BCB_SELIC_PTAX"] = f"OK ({len(bcb)} dias -> {dest_bcb.name})"
+        bcb = bcb.dropna(subset=["ptax_venda"])
+        if bcb.empty or (bcb["ptax_venda"] <= 0).any() or not np.isfinite(bcb[["ptax_venda", "selic_pct_dia"]]).all().all():
+            raise ValueError("BCB: taxas inválidas.")
+        status["BCB_SELIC_PTAX"] = f"OK (até {last_common})"
+
+        with TemporaryDirectory(dir=live_dir) as tmp:
+            stage = Path(tmp)
+            paths = [stage / "BCB-latest.csv", stage / "BTCBRL-1d-latest.csv", stage / "USDTBRL-1d-latest.csv"]
+            bcb.to_csv(paths[0], index=False)
+            frames["BTCBRL"].to_csv(paths[1], index=False)
+            frames["USDTBRL"].to_csv(paths[2], index=False)
+            aligned = _alinhar_base_brasil(*paths)
+            dates = pd.to_datetime(aligned["data"])
+            if len(aligned) < max(60, days - 10) or not dates.diff().iloc[1:].eq(pd.Timedelta(days=1)).all():
+                raise ValueError("Janela comum incompleta ou com datas ausentes.")
+            # O diretório permanece imutável após a publicação do ponteiro.
+            import shutil
+            from uuid import uuid4
+            snapshot = live_dir / ("base-" + uuid4().hex)
+            snapshot.mkdir()
+            for path in paths:
+                shutil.copyfile(path, snapshot / path.name)
+            pointer = stage / "CURRENT"
+            pointer.write_text(snapshot.name + "\n", encoding="ascii")
+            with _travar_publicacao_live(live_dir):
+                old = _arquivos_live_brasil(live_dir)
+                if all(path.exists() for path in old):
+                    previous = _alinhar_base_brasil(*old)
+                    if not previous.empty and aligned["data"].iloc[-1] < previous["data"].iloc[-1]:
+                        raise ValueError("A base recebida termina antes da base anterior.")
+                pointer.replace(live_dir / "CURRENT")
+        status["BASE_BR"] = f"OK ({len(aligned)} barras até {aligned['data'].iloc[-1]})"
     except Exception as exc:
-        status["BCB_SELIC_PTAX"] = f"ERRO ({type(exc).__name__}: {exc})"
+        status["BASE_BR"] = f"ERRO ({type(exc).__name__}: {exc})"
 
-    b3_st = sincronizar_etfs_b3(days=days)
-    for k, v in b3_st.items():
-        status[f"B3_{k}"] = v
-
+    for symbol, message in sincronizar_etfs_b3(days=days).items():
+        status[f"B3_{symbol}"] = message
     return status
+
+
+def _arquivos_live_brasil(live_dir: Path) -> tuple[Path, Path, Path]:
+    pointer = live_dir / "CURRENT"
+    if pointer.exists():
+        name = pointer.read_text(encoding="ascii").strip()
+        if not name.startswith("base-") or len(name) != 37 or any(c not in "0123456789abcdef" for c in name[5:]):
+            raise ValueError("Identificador da base ativa inválido.")
+        live_dir = live_dir / name
+    return tuple(live_dir / name for name in ("BCB-latest.csv", "BTCBRL-1d-latest.csv", "USDTBRL-1d-latest.csv"))
 
 
 def _alinhar_base_brasil(bcb_path: Path, btc_path: Path, usdt_path: Path) -> pd.DataFrame:
@@ -668,7 +736,7 @@ def carregar_base_brasil_melhor(
     """Carrega validacao/live/ quando disponível (dados diários atualizados); senão usa a base congelada."""
     pasta = pasta_validacao or (Path(__file__).resolve().parent.parent / "validacao")
     live = pasta / "live"
-    live_files = (live / "BCB-latest.csv", live / "BTCBRL-1d-latest.csv", live / "USDTBRL-1d-latest.csv")
+    live_files = _arquivos_live_brasil(live)
     if prefer_live and all(p.exists() for p in live_files):
         try:
             df_live = _alinhar_base_brasil(*live_files)

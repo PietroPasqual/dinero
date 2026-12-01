@@ -76,6 +76,10 @@ def _compute_provenance(pasta_validacao: Path | None = None) -> dict:
         fpath = pasta / fname
         if fpath.exists():
             hashes[fname] = hashlib.sha256(fpath.read_bytes()).hexdigest()[:12]
+    from .brasil import _arquivos_live_brasil
+    for fpath in _arquivos_live_brasil(pasta / "live"):
+        if fpath.exists():
+            hashes[str(fpath.relative_to(pasta)).replace("\\", "/")] = hashlib.sha256(fpath.read_bytes()).hexdigest()[:12]
     return {
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "csv_sha256": hashes,
@@ -83,7 +87,7 @@ def _compute_provenance(pasta_validacao: Path | None = None) -> dict:
     }
 
 
-def build_dinero_view_html(
+def _build_dinero_view_html(
     out_path: Path = Path("experiments/dinero_view.html"),
     custom_symbol: str | None = None,
     custom_df: pd.DataFrame | None = None,
@@ -160,3 +164,18 @@ def build_dinero_view_html(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
     return out_path
+
+
+def build_dinero_view_html(
+    out_path: Path = Path("experiments/dinero_view.html"),
+    custom_symbol: str | None = None,
+    custom_df: pd.DataFrame | None = None,
+) -> Path:
+    """Mantém dados e proveniência no mesmo snapshot durante a geração."""
+    from contextlib import nullcontext
+    from .brasil import _travar_publicacao_live
+
+    live = Path(__file__).resolve().parent.parent / "validacao" / "live"
+    lock = _travar_publicacao_live(live) if live.is_dir() else nullcontext()
+    with lock:
+        return _build_dinero_view_html(out_path, custom_symbol, custom_df)
