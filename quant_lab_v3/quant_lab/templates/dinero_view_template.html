@@ -1199,11 +1199,11 @@ body.dv.light-theme {
   --muted: #4a5f5b;
   --strat: #2456c4;
   --accent: #2456c4;
-  --cdi: #8f6408;
+  --cdi: #7a5504;
   --bh: #6c7a76;
   --bull: #0d7a49;
   --bear: #c42a3b;
-  --amber: #8f6408;
+  --amber: #7a5504;
   --warn: #94560a;
   --grid: rgba(18, 32, 30, 0.07);
   --crosshair: rgba(18, 32, 30, 0.35);
@@ -1489,6 +1489,86 @@ body.dv .more-controls:hover { background: var(--panel-3); }
   body.dv .mkt-val { font-size: 16px; }
 }
 body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
+
+/* ===== v7.1 · legibilidade, alvos de toque e gráficos acessíveis ===== */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* Texto mínimo de 12px */
+body.dv .kpi-sub, body.dv .port-desc, body.dv .dom-legend, body.dv .fold-hint,
+body.dv #chartPeriod, body.dv #dataFreshness, body.dv .cmp-table, body.dv .cmp-table td.r,
+body.dv .site-footer, body.dv .mini-btn, body.dv .pill, body.dv #gatesDate, body.dv .field-lbl,
+body.dv .chart-values dt { font-size: 12px; }
+body.dv #provFooter { font-size: 11.5px; line-height: 1.55; }
+body.dv .gate-pill { font-size: 11px; padding: 2px 7px; }
+body.dv .tip { width: 16px; height: 16px; font-size: 10.5px; }
+body.dv .search-trigger kbd { font-size: 11px; }
+
+/* Alvos de toque: 32px no desktop, 44px no celular */
+body.dv select, body.dv .btn, body.dv .search-trigger { min-height: 34px; }
+body.dv .mini-btn, body.dv .pill { min-height: 32px; padding: 4px 12px; display: inline-flex; align-items: center; }
+body.dv .chart-controls button { min-height: 34px; }
+body.dv .btn-icon { min-width: 34px; justify-content: center; }
+body.dv details.param-fold { padding: 0 12px; }
+body.dv details.param-fold summary { min-height: 44px; }
+body.dv details.param-fold[open] { padding-bottom: 10px; }
+body.dv .site-footer a { display: inline-flex; align-items: center; min-height: 32px; }
+body.dv .pane-wrap .pane-actions { gap: 6px; }
+body.dv .overlay-pills { gap: 8px; }
+@media (max-width: 768px) {
+  body.dv select, body.dv .btn, body.dv .mini-btn, body.dv .pill, body.dv .search-trigger,
+  body.dv .chart-controls button, body.dv .site-footer a { min-height: 44px; }
+  body.dv .btn-icon { min-width: 44px; }
+  body.dv .chart-control-group { gap: 8px; }
+  body.dv .chart-controls { gap: 8px; }
+}
+
+/* Valores dos sliders seguem o tema */
+body.dv .slider-head span:last-child { color: var(--text); font-weight: 700; }
+body.dv .slider-head span:first-child { color: var(--muted); }
+
+/* Aviso: separadores viram espaço, sem barras soltas ao quebrar linha */
+body.dv .disclaimer .sep { display: none; }
+body.dv .disclaimer { gap: 4px 20px; }
+
+/* Abas da barra lateral em uma linha só */
+body.dv .tabs {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 8px;
+  gap: 2px;
+}
+body.dv .tabs::-webkit-scrollbar { display: none; }
+body.dv .tab-btn {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding: 13px 6px 11px;
+  font-size: 12.5px;
+}
+
+/* Legenda da curva com valores ao vivo */
+body.dv .eq-leg { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+body.dv .eq-leg b { color: var(--text); font-weight: 600; font-variant-numeric: lining-nums; }
+body.dv .legend-dot.legend-dash {
+  width: 12px; height: 3px; border-radius: 0;
+  background: repeating-linear-gradient(90deg, var(--cdi) 0 4px, transparent 4px 6px) !important;
+}
+
+body.dv #gatesDate { font-size: 12px !important; }
+body.dv #provFooter { font-size: 12px !important; }
+body.dv #provFooter strong, body.dv #provFooter code { font-size: inherit; }
+body.dv .pane-badge .eq-leg { font-size: 12.5px; }
+body.dv .gate-pill { font-size: 11.5px; }
+body.dv input[type="range"] { height: 28px; }
+/* A curva contra o CDI é o gráfico que decide: mais altura */
+body.dv .pane-eq canvas { height: 230px; }
+@media (max-width: 768px) { body.dv .pane-eq canvas { height: 200px; } }
+/* Foco visível nos gráficos navegáveis por teclado */
+body.dv canvas:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 4px; }
 </style>
 </head>
 <body class="dv">
@@ -1540,9 +1620,9 @@ body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
   </header>
   <div class="disclaimer" role="note">
     <span><b>Simulação histórica</b> · <span id="simDateRange">dados de 05/12/2024 a 27/11/2026</span></span>
-    <span class="sep">|</span>
+    <span class="sep" aria-hidden="true"></span>
     <span>Spot BRL, long-only, sem alavancagem</span>
-    <span class="sep">|</span>
+    <span class="sep" aria-hidden="true"></span>
     <span>Não é recomendação de investimento</span>
   </div>
 
@@ -1612,7 +1692,9 @@ body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
             <button class="pill" data-ov="volcone" aria-controls="projectionPanel" type="button">Projeção</button>
           </div>
         </div>
-        <canvas id="mainCanvas" role="img" aria-label="Gráfico de preços" aria-describedby="chartPeriod"></canvas>
+        <canvas id="mainCanvas" tabindex="0" role="img" aria-label="Gráfico de preços" aria-describedby="chartPeriod chartKeysHint"></canvas>
+        <p id="chartKeysHint" class="sr-only">Use as setas para percorrer os dias, Home/End para ir ao início ou fim, + e − para zoom.</p>
+        <p id="chartLive" class="sr-only" aria-live="polite"></p>
         <dl id="riskLevels" class="chart-values" aria-label="Níveis de risco no último candle visível" hidden></dl>
       </div>
 
@@ -1638,11 +1720,11 @@ body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
       <div class="pane-wrap pane-eq">
         <div class="pane-badge">
           <strong>Curva de patrimônio (R$)</strong>
-          <span><span class="legend-dot" style="background:var(--strat)"></span>Estratégia</span>
-          <span><span class="legend-dot" style="background:var(--cdi)"></span>100% Selic</span>
-          <span><span class="legend-dot" style="background:var(--bh)"></span>Buy &amp; Hold</span>
+          <span class="eq-leg"><span class="legend-dot" style="background:var(--strat)"></span>Estratégia <b id="eqLegStrat">—</b></span>
+          <span class="eq-leg"><span class="legend-dot legend-dash" style="background:var(--cdi)"></span>100% Selic <b id="eqLegCdi">—</b></span>
+          <span class="eq-leg"><span class="legend-dot" style="background:var(--bh)"></span>Buy &amp; Hold <b id="eqLegBh">—</b></span>
         </div>
-        <canvas id="eqCanvas"></canvas>
+        <canvas id="eqCanvas" tabindex="0" role="img" aria-label="Curva de patrimônio: estratégia, 100% Selic e Buy &amp; Hold" aria-describedby="chartKeysHint"></canvas>
       </div>
 
       <div class="pane-wrap pane-alloc">
@@ -1653,7 +1735,7 @@ body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
           <button id="modeAllocBtn" class="mini-btn active" type="button">Alocação</button>
           <button id="modeDdBtn" class="mini-btn" type="button">Drawdown</button>
         </div>
-        <canvas id="allocCanvas"></canvas>
+        <canvas id="allocCanvas" tabindex="0" role="img" aria-label="Alocação diária entre risco e caixa CDI" aria-describedby="chartKeysHint"></canvas>
       </div>
     </main>
 
@@ -1661,9 +1743,9 @@ body.dv.light-theme .modal-backdrop { background: rgba(18, 32, 30, 0.45); }
       <div class="tabs">
         <button class="tab-btn active" data-tab="metricsTab" type="button">Métricas</button>
         <button class="tab-btn" data-tab="aporteTab" type="button">Meu aporte</button>
-        <button class="tab-btn" data-tab="portfoliosTab" type="button">Carteiras BR</button>
+        <button class="tab-btn" data-tab="portfoliosTab" type="button" title="Carteiras brasileiras multiativo">Carteiras</button>
         <button class="tab-btn" data-tab="b3Tab" type="button">B3 / ETFs</button>
-        <button class="tab-btn" data-tab="importTab" type="button">CSV Local</button>
+        <button class="tab-btn" data-tab="importTab" type="button" title="Carregar CSV local">CSV</button>
       </div>
 
       <div id="metricsTab" tabindex="-1" class="tab-panel active">
@@ -2676,10 +2758,13 @@ function renderMainPane() {
     drawLine(ctx, ohlc.c, start, end, plotW, plotH, minP, maxP, tok('--strat'), 2.0);
   } else {
   const bodyW = Math.max(1.2, Math.min(10, step * 0.68));
+  // Alta = corpo vazado, baixa = corpo cheio: a direção não depende só da cor.
+  const bullC = tok('--bull'), bearC = tok('--bear'), holeC = tok('--panel');
+  const hollow = bodyW >= 4;
   for (let i = start; i < end; i++) {
     const x = PAD_L + (i - start + 0.5) * step;
     const up = ohlc.c[i] >= ohlc.o[i];
-    const col = up ? tok('--bull') : tok('--bear');
+    const col = up ? bullC : bearC;
     ctx.strokeStyle = col;
     ctx.fillStyle = col;
     ctx.lineWidth = 1;
@@ -2690,7 +2775,13 @@ function renderMainPane() {
 
     const yO = yOf(ohlc.o[i]), yC = yOf(ohlc.c[i]);
     const top = Math.min(yO, yC), bh = Math.max(1, Math.abs(yC - yO));
-    ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+    if (up && hollow) {
+      ctx.fillStyle = holeC;
+      ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+      ctx.strokeRect(Math.round(x - bodyW / 2) + 0.5, Math.round(top) + 0.5, Math.max(1, Math.round(bodyW) - 1), Math.max(1, Math.round(bh) - 1));
+    } else {
+      ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+    }
   }
   }
 
@@ -2875,11 +2966,37 @@ function renderEquityPane() {
   const pad = (maxV - minV) * 0.1 || 100;
   minV -= pad; maxV += pad;
 
-  drawGridY(ctx, w, h, minV, maxV, v => (v / 1000).toFixed(1) + 'k', 3);
+  drawGridY(ctx, w, h, minV, maxV, v => (v / 1000).toFixed(1).replace('.', ',') + ' mil', 3);
   drawLine(ctx, bhEq, start, end, plotW, plotH, minV, maxV, tok('--bh'), 1.3);
   drawLine(ctx, cdiEq, start, end, plotW, plotH, minV, maxV, tok('--cdi'), 1.7, [5, 3]);
   drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, tok('--strat'), 2.2);
+  drawEndLabels(ctx, end - 1, plotW, plotH, minV, maxV, [
+    { arr: eq, label: 'Estratégia', color: tok('--strat') },
+    { arr: cdiEq, label: 'CDI', color: tok('--cdi') },
+    { arr: bhEq, label: 'Buy & Hold', color: tok('--bh') },
+  ]);
   drawCrosshair(ctx, h, start, end, plotW);
+}
+
+// Ponto no fim de cada série; nome e valor ficam na legenda logo acima (sem cobrir os dados).
+function drawEndLabels(ctx, idx, plotW, plotH, minV, maxV, series) {
+  if (idx < 0) return;
+  const step = plotW / Math.max(state.viewEnd - state.viewStart, 1);
+  const x = PAD_L + (idx - state.viewStart + 0.5) * step;
+  ctx.save();
+  series.forEach(s => {
+    const v = s.arr[idx];
+    if (!Number.isFinite(v)) return;
+    const y = PAD_T + ((maxV - v) / Math.max(maxV - minV, 1e-12)) * plotH;
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = s.color;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = tok('--panel');
+    ctx.stroke();
+  });
+  ctx.restore();
 }
 
 function renderAllocPane() {
@@ -2945,6 +3062,11 @@ function updateHud() {
   const wPct = Math.round(pos[idx] * 100);
   document.getElementById('hudWeight').textContent = `${wPct}% / ${100 - wPct}%`;
   document.getElementById('hudEq').textContent = fmtBRL(eq[idx], 0);
+  const legVals = { eqLegStrat: eq[idx], eqLegCdi: computed.cdiEq[idx], eqLegBh: computed.bhEq[idx] };
+  Object.entries(legVals).forEach(([id, v]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = Number.isFinite(v) ? fmtBRL(v, 0) : '—';
+  });
 }
 
 function renderAll() {
@@ -2997,8 +3119,39 @@ function panChart(direction) {
   renderAll();
 }
 
+function announceHover() {
+  const live = document.getElementById('chartLive');
+  if (!live || !computed) return;
+  const i = state.hoverIdx;
+  if (i < 0) { live.textContent = ''; return; }
+  const { dates, ohlc, eq, cdiEq, bhEq, pos } = computed;
+  live.textContent = `${dates[i]}: fechamento ${fmtBRL(ohlc.c[i], computed.decimals)}, `
+    + `${Math.round(pos[i] * 100)}% em risco, estratégia ${fmtBRL(eq[i], 0)}, CDI ${fmtBRL(cdiEq[i], 0)}, Buy & Hold ${fmtBRL(bhEq[i], 0)}.`;
+}
+
 function attachChartEvents(canvas) {
   let drag = null;
+  canvas.addEventListener('keydown', (e) => {
+    if (!computed) return;
+    const last = state.viewEnd - 1;
+    const cur = state.hoverIdx >= state.viewStart && state.hoverIdx <= last ? state.hoverIdx : last;
+    let next = null;
+    if (e.key === 'ArrowLeft') next = cur - (e.shiftKey ? 10 : 1);
+    else if (e.key === 'ArrowRight') next = cur + (e.shiftKey ? 10 : 1);
+    else if (e.key === 'Home') next = state.viewStart;
+    else if (e.key === 'End') next = last;
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(0.8); return; }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(1.25); return; }
+    else if (e.key === 'Escape') { state.hoverIdx = -1; renderAll(); announceHover(); return; }
+    else return;
+    e.preventDefault();
+    if (next < state.viewStart) { clampView(state.viewStart - 1, state.viewEnd - 1); next = state.viewStart; }
+    if (next > state.viewEnd - 1) { clampView(state.viewStart + 1, state.viewEnd + 1); next = state.viewEnd - 1; }
+    state.hoverIdx = Math.max(0, Math.min(computed.dates.length - 1, next));
+    renderAll();
+    announceHover();
+  });
+  canvas.addEventListener('blur', () => { if (state.hoverIdx !== -1) { state.hoverIdx = -1; renderAll(); } });
   canvas.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || !computed) return;
     const width = chartPlotWidth(canvas.getBoundingClientRect().width);
@@ -3236,7 +3389,7 @@ function renderB3Catalog() {
         <span>${r.ticker} · ${r.nome}</span>
         <span class="b3-badge ${r.tipo === 'acao' ? 'isento' : ''}">${r.ir}</span>
       </div>
-      <div class="port-desc">${r.setor} · Use CSV exportado do TradingView na aba CSV Local ou <code>cli.py grafico --symbol ${r.ticker} --market b3_avista</code>.</div>
+      <div class="port-desc">${r.setor} · Use CSV exportado do TradingView na aba CSV ou <code>cli.py grafico --symbol ${r.ticker} --market b3_avista</code>.</div>
     </div>
   `).join('');
 }
@@ -3263,11 +3416,11 @@ const TUT_STEPS = [
   },
   {
     title: '4. Carteiras Multi-Ativo e Universo B3 / ETFs',
-    body: 'Na aba "Carteiras BR", você compara 6 carteiras que combinam CDI + Dólar + BTC. Na aba "B3 / ETFs", você consulta os tickers líquidos da B3 (ações com isenção de R$ 20 mil/mês e ETFs como LFTS11, B5P211 e IVVB11).'
+    body: 'Na aba "Carteiras", você compara 6 carteiras que combinam CDI + Dólar + BTC. Na aba "B3 / ETFs", você consulta os tickers líquidos da B3 (ações com isenção de R$ 20 mil/mês e ETFs como LFTS11, B5P211 e IVVB11).'
   },
   {
     title: '5. Como testar qualquer ação ou CSV seu',
-    body: 'Você pode arrastar qualquer CSV exportado do TradingView na aba "CSV Local" aqui no navegador, ou rodar no terminal: "python cli.py tutorial" e "python cli.py grafico --market b3_avista --symbol VALE3".'
+    body: 'Você pode arrastar qualquer CSV exportado do TradingView na aba "CSV" aqui no navegador, ou rodar no terminal: "python cli.py tutorial" e "python cli.py grafico --market b3_avista --symbol VALE3".'
   }
 ];
 let tutIdx = 0;
