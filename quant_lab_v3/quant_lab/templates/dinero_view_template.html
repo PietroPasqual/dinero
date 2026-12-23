@@ -1646,7 +1646,47 @@ function calcATR(h, l, c, period) {
 }
 
 // ── Strategies (matching Dinero v4-BR Python logic, zero look-ahead) ──
-function runStrategyWeights(name, ohlc, maxW) {
+// Pregões da B3 são ~250 por ano; cripto tem 365. Usado para converter o CDI anual em CDI por barra.
+function barrasPorAno(dates) {
+  const dias = (Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / 86400000;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(dates[0]);
+  return iso && dias > 0 ? (dates.length - 1) / dias * 365 : 365;
+}
+
+// Selic acumulada entre cada data e a anterior (série do BCB; fora dela, taxa por dia corrido).
+function selicPorData(dates) {
+  const diaria = new Map(EMBEDDED_DATA.dates.map((d, i) => [d, EMBEDDED_DATA.selic[i]]));
+  const primeira = EMBEDDED_DATA.dates[0], ultima = EMBEDDED_DATA.dates[EMBEDDED_DATA.dates.length - 1];
+  const cdiDia = Math.pow(1.141, 1 / 365) - 1, DIA = 86400000;
+  const ms = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(s) : NaN;
+  return dates.map((d, i) => {
+    const fim = ms(d), ini = i ? ms(dates[i - 1]) : fim - DIA;
+    if (!Number.isFinite(fim) || !Number.isFinite(ini)) return cdiDia;
+    let fator = 1;
+    for (let t = ini + DIA; t <= fim; t += DIA) {
+      const k = new Date(t).toISOString().slice(0, 10);
+      fator *= 1 + (k >= primeira && k <= ultima ? (diaria.get(k) || 0) : cdiDia);
+    }
+    return fator - 1;
+  });
+}
+
+function tituloAtivo(asset) {
+  if (asset === 'CUSTOM') return 'CSV Importado';
+  return ({ BTCBRL: 'BTC/BRL', USDTBRL: 'USDT/BRL' }[asset] || asset) + ' · 1D';
+}
+
+// O gráfico é diário: teste em outro intervalo não aprova nem reprova o que está na tela.
+function statusGates(g) {
+  if (!g) return { mesmoGrafico: false, aprovada: false, texto: 'sem rodada nos 4 Gates' };
+  if (g.interval && g.interval !== '1d') {
+    const r = g.overall ? 'aprovada' : 'reprovada';
+    return { mesmoGrafico: false, aprovada: false, texto: `sem teste diário nos 4 Gates; ${r} em candles de ${g.interval} (não operar real)` };
+  }
+  return { mesmoGrafico: true, aprovada: !!g.overall, texto: g.overall ? 'aprovada nos 4 Gates' : 'reprovada nos 4 Gates (não operar real)' };
+}
+
+function runStrategyWeights(name, ohlc, maxW, barrasAno = 365) {
   const c = ohlc.c, h = ohlc.h, l = ohlc.l, n = c.length;
   const pos = new Float64Array(n);
 
@@ -1668,7 +1708,7 @@ function runStrategyWeights(name, ohlc, maxW) {
 
   if (name === 'dual_momentum_cdi_br') {
     const lb = 120;
-    const cdiWin = Math.pow(1.141, lb / 365) - 1;
+    const cdiWin = Math.pow(1.141, lb / barrasAno) - 1;
     let cur = 0;
     for (let i = lb; i < n; i++) {
       const ret = c[i] / c[i - lb] - 1;
@@ -1700,7 +1740,7 @@ function runStrategyWeights(name, ohlc, maxW) {
 
   if (name === 'cppi_piso_cdi_br') {
     let eq = 1, peak = 1, cur = 0;
-    const cdiBar = Math.pow(1.141, 1 / 365) - 1;
+    const cdiBar = Math.pow(1.141, 1 / barrasAno) - 1;
     for (let i = 20; i < n; i++) {
       if (i > 20) {
         const ra = c[i] / c[i - 1] - 1;
@@ -1783,7 +1823,12 @@ function getActiveSeries() {
 }
 
 
-function buildVolRiskCone(ohlc, atr14, selicArr, horizon = 30, nPaths = 100) {
+// Taxa de um dia útil: a série do ativo pode acumular vários dias (feriado da B3) e o último dia pode ser zero.
+function selicDiariaAtual() {
+  return EMBEDDED_DATA.selic.slice().reverse().find(x => x > 0) || 0.0005;
+}
+
+function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000) {
   const o = ohlc.o, h = ohlc.h, l = ohlc.l, c = ohlc.c, n = c.length;
   if (n < 40) return null;
 
@@ -1826,8 +1871,7 @@ function buildVolRiskCone(ohlc, atr14, selicArr, horizon = 30, nPaths = 100) {
   const sigmaLT = sigSeries.slice(winStart).reduce((a, b) => a + b, 0) / Math.max(n - winStart, 1);
   const lastPrice = c[n - 1];
   const stopLvl = Math.max(lastPrice - 1.5 * (atr14[n - 1] || lastPrice * 0.02), lastPrice * 0.90);
-  const lastSelic = (selicArr && selicArr.length) ? selicArr[selicArr.length - 1] : 0.0005;
-  const cdiTarget = lastPrice * Math.pow(1 + lastSelic, Math.round(horizon * 252 / 365));
+  const cdiTarget = lastPrice * Math.pow(1 + selicDia, Math.round(horizon * 252 / 365));
 
   // Deterministic Mulberry32 PRNG
   let seed = 20261129 + horizon * 97;
@@ -1869,6 +1913,7 @@ function buildVolRiskCone(ohlc, atr14, selicArr, horizon = 30, nPaths = 100) {
   }
   return {
     horizon,
+    nPaths,
     sigmaAnnPct: sigma0 * Math.sqrt(365) * 100,
     p10, p50, p90,
     stopProbPct: (hitStop / nPaths) * 100,
@@ -1880,7 +1925,7 @@ function recompute() {
   const src = getActiveSeries();
   const { dates, selic, ohlc, decimals } = src;
   const n = dates.length;
-  const pos = runStrategyWeights(state.strategy, ohlc, state.maxWeight);
+  const pos = runStrategyWeights(state.strategy, ohlc, state.maxWeight, barrasPorAno(dates));
   const feeRate = state.feePct / 100;
 
   const eq = new Float64Array(n);
@@ -1950,7 +1995,7 @@ function recompute() {
 
   computed = {
     dates, selic, ohlc, decimals, pos, eq, cdiEq, bhEq, dd,
-    ema20, ema100, sma20, std20, atr14, donHi, donLo, volCone: buildVolRiskCone(ohlc, atr14, selic, state.forecastHorizon, 100),
+    ema20, ema100, sma20, std20, atr14, donHi, donLo,
     metrics: {
       retPct, finalCap: eq[n - 1], cdiPct, bhPct, maxDd, maxDdDate: dates[maxDdIdx], sharpeCdi, sortinoCdi,
       excessCdi: retPct - cdiPct,
@@ -1991,9 +2036,12 @@ function renderGatesPanel() {
     rowsEl.innerHTML = `<div class="port-desc" style="margin-top:2px;">Rode <code>python cli.py gates --market brasil_cdi --symbol ${state.asset} --strategy ${state.strategy} --interval 1d --days 1825</code> para auditar.</div>`;
     return;
   }
-  vEl.textContent = g.overall ? 'APROVADA NOS 4 GATES' : 'REPROVADA NOS 4 GATES';
-  vEl.style.color = g.overall ? '#6ee7b7' : '#fca5a5';
-  dEl.textContent = (g.source ? g.source.split(' ')[0] + ' · ' : '') + (g.timestamp || '');
+  const st = statusGates(g);
+  vEl.textContent = st.mesmoGrafico
+    ? (st.aprovada ? 'APROVADA NOS 4 GATES' : 'REPROVADA NOS 4 GATES')
+    : `SEM TESTE DIÁRIO · ABAIXO, TESTE EM ${g.interval}`;
+  vEl.style.color = st.aprovada ? '#6ee7b7' : '#fca5a5';
+  dEl.textContent = [g.source && g.source.split(' ')[0], g.interval, g.timestamp].filter(Boolean).join(' · ');
   const items = [
     { lbl: `G1 · Treino (PF ${g.g1_pf.toFixed(2)} | Platô ${g.g1_plato.toFixed(0)}%)`, ok: g.g1_ok },
     { lbl: `G2 · Permutação IS (p = ${g.g2_p.toFixed(4)})`, ok: g.g2_ok },
@@ -2044,19 +2092,19 @@ function updateSidebarKPIs() {
   if (vMsg && vDot) {
     const stratName = document.getElementById('strategySelect').selectedOptions[0].textContent;
     const gRec = (EMBEDDED_DATA.gatesByKey || {})[`${state.asset}|${state.strategy}`];
-    const gateTxt = gRec ? (gRec.overall ? 'aprovada nos 4 Gates' : 'reprovada nos 4 Gates (não operar real)') : 'sem rodada nos 4 Gates';
+    const st = statusGates(gRec);
+    const aviso = getActiveSeries().aviso;
     const cdiCmp = m.excessCdi >= 0
       ? `superou o CDI em +${m.excessCdi.toFixed(2).replace('.', ',')} p.p.`
       : `ficou ${Math.abs(m.excessCdi).toFixed(2).replace('.', ',')} p.p. abaixo do CDI (${fmtPct(m.cdiPct)})`;
-    vMsg.innerHTML = `<strong>Leitura rápida:</strong> com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong> — ${cdiCmp}, contra <strong>${fmtPct(m.bhPct)}</strong> de só segurar o ativo. Status: <strong>${gateTxt}</strong>.`;
-    vDot.className = 'verdict-dot ' + (m.excessCdi >= 0 && gRec && gRec.overall ? 'good' : (m.retPct > 0 ? 'warn' : 'bad'));
+    vMsg.innerHTML = `<strong>Leitura rápida:</strong> com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong> — ${cdiCmp}, contra <strong>${fmtPct(m.bhPct)}</strong> de só segurar o ativo. Status: <strong>${st.texto}</strong>.${aviso ? ` <strong>Atenção:</strong> ${aviso}` : ''}`;
+    vDot.className = 'verdict-dot ' + (m.excessCdi >= 0 && st.aprovada ? 'good' : (m.retPct > 0 ? 'warn' : 'bad'));
   }
 
   set('kpiFees', m.feesPct.toFixed(2).replace('.', ',') + '%');
   set('kpiTrades', m.closedTrades + ' operações fechadas');
 
-  const assetLbl = state.asset === 'CUSTOM' ? 'CSV Importado' : (state.asset === 'BTCBRL' ? 'BTC/BRL · 1D' : 'USDT/BRL · 1D');
-  document.getElementById('mainTitle').textContent = assetLbl + ' · ' + document.getElementById('strategySelect').selectedOptions[0].textContent;
+  document.getElementById('mainTitle').textContent = tituloAtivo(state.asset) + ' · ' + document.getElementById('strategySelect').selectedOptions[0].textContent;
 
 }
 
@@ -2454,7 +2502,8 @@ function renderProjection() {
   panel.hidden = !state.overlays.volcone;
   if (panel.hidden || !computed) return;
 
-  const { dates, decimals, volCone: vc } = computed;
+  const { dates, decimals, ohlc, atr14 } = computed;
+  const vc = buildVolRiskCone(ohlc, atr14, selicDiariaAtual(), state.forecastHorizon);
   const content = document.getElementById('projectionContent');
   const info = document.getElementById('projectionInfo');
   content.hidden = !vc;
@@ -2476,7 +2525,7 @@ function renderProjection() {
     { price: vc.p90.at(-1), label: 'P90 · percentil 90' },
   ], decimals);
   document.getElementById('coneReadout').textContent =
-    `100 simulações · Vol. anual ${vc.sigmaAnnPct.toFixed(1).replace('.', ',')}% · Prob. de stop ${vc.stopProbPct.toFixed(0)}% · Prob. de superar CDI ${vc.beatCdiProbPct.toFixed(0)}%`;
+    `${vc.nPaths.toLocaleString('pt-BR')} simulações · Vol. anual ${vc.sigmaAnnPct.toFixed(1).replace('.', ',')}% · Prob. de stop ${vc.stopProbPct.toFixed(0)}% · Prob. de superar CDI ${vc.beatCdiProbPct.toFixed(0)}%`;
 
   const { ctx, w, h } = prepCanvas(document.getElementById('projectionCanvas'));
   const plotW = chartPlotWidth(w), plotH = h - PAD_T - PAD_B;
@@ -2829,20 +2878,19 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
       document.getElementById('csvStatus').textContent = 'Erro: faltam colunas open, high, low, close.';
       return;
     }
-    const dates = [], o = [], h = [], l = [], c = [], selic = [];
-    const cdiDay = Math.pow(1.141, 1 / 365) - 1;
+    const dates = [], o = [], h = [], l = [], c = [];
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split(',');
       const ov = Number(cols[iO]), hv = Number(cols[iH]), lv = Number(cols[iL]), cv = Number(cols[iC]);
       if (!Number.isFinite(cv) || cv <= 0) continue;
       dates.push(iT >= 0 ? cols[iT].slice(0, 10) : String(i));
-      o.push(ov); h.push(hv); l.push(lv); c.push(cv); selic.push(cdiDay);
+      o.push(ov); h.push(hv); l.push(lv); c.push(cv);
     }
     if (c.length < 30) {
       document.getElementById('csvStatus').textContent = 'Erro: menos de 30 candles válidos encontrados.';
       return;
     }
-    state.customAsset = { dates, selic, ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
+    state.customAsset = { dates, selic: selicPorData(dates), ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
     const sel = document.getElementById('assetSelect');
     if (!sel.querySelector('option[value="CUSTOM"]')) {
       const opt = document.createElement('option');
@@ -2976,7 +3024,7 @@ function renderComparisonTable() {
   const cdiPct = (cdiEnd - 1) * 100;
 
   const rows = opts.map(o => {
-    const pos = runStrategyWeights(o.val, ohlc, state.maxWeight);
+    const pos = runStrategyWeights(o.val, ohlc, state.maxWeight, barrasPorAno(dates));
     let eq = 1, pk = 1, maxDd = 0;
     for (let i = 1; i < n; i++) {
       const w = pos[i - 1], pw = i === 1 ? 0 : pos[i - 2];

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from quant_lab.b3 import calcular_market_breadth, carregar_etfs_b3_salvos, fetch_b3_klines, listar_catalogo_b3, sincronizar_etfs_b3, validar_carteira_b3_cdi
 from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
-from quant_lab.view_export import build_dinero_view_html
+from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
 from quant_lab.dashboard import build_dashboard
@@ -367,12 +367,7 @@ def _executar(args: argparse.Namespace) -> None:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 today = datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()
-                for ticker, asset in previous.get("extraAssets", {}).items():
-                    if asset["dates"][-1] >= today:
-                        continue
-                    candidate_asset = current.get("extraAssets", {}).get(ticker)
-                    if not candidate_asset or candidate_asset["dates"][-1] < asset["dates"][-1]:
-                        current.setdefault("extraAssets", {})[ticker] = asset
+                _reaproveitar_ativos_anteriores(current, previous, today)
                 html = html[:match.start(1)] + json.dumps(current, separators=(",", ":")) + html[match.end(1):]
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(html, encoding="utf-8")

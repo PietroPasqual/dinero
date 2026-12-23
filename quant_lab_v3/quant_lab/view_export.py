@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -14,6 +14,37 @@ from .brasil import carregar_base_brasil_melhor
 from .journal import load_experiments
 
 
+INTERVALO_PAINEL = "1d"  # o painel só mostra candles diários
+CDI_DIA_CORRIDO = 1.141 ** (1.0 / 365.0) - 1.0  # só para datas fora da série do BCB
+
+
+def _selic_por_data(datas: list[str], base: pd.DataFrame) -> list[float]:
+    """Selic acumulada entre cada data e a anterior, para séries que pulam dias (ex.: pregões da B3)."""
+    diaria = dict(zip(base["data"], base["selic_dia"].astype(float)))
+    primeira, ultima = min(diaria), max(diaria)
+    taxas: list[float] = []
+    for i, atual in enumerate(datas):
+        fim = date.fromisoformat(atual)
+        dia = date.fromisoformat(datas[i - 1]) if i else fim - timedelta(days=1)
+        fator = 1.0
+        while dia < fim:
+            dia += timedelta(days=1)
+            chave = dia.isoformat()
+            fator *= 1.0 + (diaria.get(chave, 0.0) if primeira <= chave <= ultima else CDI_DIA_CORRIDO)
+        taxas.append(fator - 1.0)
+    return taxas
+
+
+def _reaproveitar_ativos_anteriores(atual: dict, anterior: dict, hoje: str) -> None:
+    """Mantém o último ETF publicado quando a fonte falha, exceto os gerados com o CDI antigo (sem `cdiPorData`)."""
+    for ticker, asset in anterior.get("extraAssets", {}).items():
+        if not asset.get("cdiPorData") or asset["dates"][-1] >= hoje:
+            continue
+        candidato = atual.get("extraAssets", {}).get(ticker)
+        if not candidato or candidato["dates"][-1] < asset["dates"][-1]:
+            atual.setdefault("extraAssets", {})[ticker] = asset
+
+
 def _extract_gates_summary(
     journal_path: Path | None = None,
     audit_path: Path | None = None,
@@ -21,6 +52,7 @@ def _extract_gates_summary(
     """Combina auditoria congelada 5A (`validacao/gates_brasil_audit.json`) com o diário real (`journal.jsonl`).
 
     O `journal.jsonl` tem precedência sempre que possuir uma rodada real mais recente para a mesma chave.
+    Uma rodada em outro intervalo (ex.: 4h) nunca substitui a rodada diária, que é a do gráfico do painel.
     """
     base_dir = Path(__file__).resolve().parent.parent
     summary: dict[str, dict] = {}
@@ -29,7 +61,8 @@ def _extract_gates_summary(
     if a_path.exists():
         loaded = json.loads(a_path.read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
-            summary.update(loaded)
+            # A auditoria 5A inteira foi feita em candles diários (VALIDACAO-BRASIL.md).
+            summary.update({k: {"interval": INTERVALO_PAINEL, **v} for k, v in loaded.items()})
 
     j_path = journal_path or (base_dir / "experiments" / "journal.jsonl")
     if j_path.exists():
@@ -44,7 +77,11 @@ def _extract_gates_summary(
                 continue
             wf = rep.get("gate3_wf_metrics", {}) or {}
             key = f"{sym}|{strat}"
+            intervalo = str(r.get("interval", ""))
+            if intervalo != INTERVALO_PAINEL and summary.get(key, {}).get("interval") == INTERVALO_PAINEL:
+                continue
             summary[key] = {
+                "interval": intervalo,
                 "symbol": sym,
                 "strategy": strat,
                 "source": "Diário Real (journal.jsonl)",
@@ -121,7 +158,6 @@ def _build_dinero_view_html(
 
 
     extra_assets: dict[str, dict] = {}
-    cdi_day_default = round((1.141 ** (1.0 / 365.0)) - 1.0, 7)
     for tk, b3_df in carregar_etfs_b3_salvos().items():
         dates_b = [str(x)[:10] for x in b3_df["timestamp"].tolist()]
         dec_b = 2
@@ -129,7 +165,9 @@ def _build_dinero_view_html(
             "symbol": tk,
             "label": f"{tk} · B3 (Real)",
             "dates": dates_b,
-            "selic": [cdi_day_default] * len(dates_b),
+            "selic": [round(x, 7) for x in _selic_por_data(dates_b, df)],
+            "cdiPorData": True,
+            "aviso": b3_df.attrs.get("aviso"),
             "ohlc": {
                 "o": [round(float(x), dec_b) for x in b3_df["open"].tolist()],
                 "h": [round(float(x), dec_b) for x in b3_df["high"].tolist()],
@@ -143,12 +181,11 @@ def _build_dinero_view_html(
     if custom_symbol and custom_df is not None and len(custom_df) >= 30:
         ts_col = "timestamp" if "timestamp" in custom_df.columns else "data"
         dates_c = [str(x)[:10] for x in custom_df[ts_col].tolist()]
-        cdi_day = round((1.141 ** (1.0 / 365.0)) - 1.0, 7)
         dec = 4 if float(custom_df["close"].iloc[-1]) < 100.0 else 2
         data["customInitial"] = {
             "symbol": custom_symbol.upper(),
             "dates": dates_c,
-            "selic": [cdi_day] * len(dates_c),
+            "selic": [round(x, 7) for x in _selic_por_data(dates_c, df)],
             "ohlc": {
                 "o": [round(float(x), dec) for x in custom_df["open"].tolist()],
                 "h": [round(float(x), dec) for x in custom_df["high"].tolist()],

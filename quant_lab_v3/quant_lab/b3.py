@@ -112,6 +112,38 @@ def carregar_csv_tradingview(csv_path: str | Path) -> pd.DataFrame:
     return out
 
 
+MAX_FECHAMENTOS_IGUAIS = 5   # pregões seguidos com o mesmo fechamento = cotação parada na fonte
+MAX_SALTO_DIARIO = 0.25      # salto que pede conferência: crash real, desdobramento ou erro da fonte
+
+
+def recortar_historico_confiavel(df: pd.DataFrame) -> tuple[pd.DataFrame, str | None]:
+    """Mantém só o trecho posterior à última cotação parada, sem inventar preços.
+
+    O Yahoo preenche dias sem negócio com um preço fixo (ex.: B5P211 a R$ 71,25 até 07/01/2026),
+    o que cria retornos falsos quando a cotação real volta. Salto isolado é mantido e só gera aviso,
+    porque apagar uma queda real embelezaria o histórico.
+    """
+    close = df["close"].astype(float).reset_index(drop=True)
+    grupo = (close != close.shift()).cumsum()
+    parado = grupo.map(grupo.value_counts()) >= MAX_FECHAMENTOS_IGUAIS
+    inicio = int(np.flatnonzero(parado)[-1]) + 1 if parado.any() else 0
+    limpo = df.iloc[inicio:].reset_index(drop=True) if inicio else df
+    if limpo.empty:
+        return limpo, "Cotação parada na fonte até o último pregão."
+
+    def dia(i: int) -> str:
+        return pd.Timestamp(limpo["timestamp"].iloc[i]).strftime("%d/%m/%Y")
+
+    avisos = []
+    if inicio:
+        avisos.append(f"Histórico usado só a partir de {dia(0)}: antes disso a fonte trazia preços parados.")
+    variacao = limpo["close"].astype(float).pct_change().to_numpy()
+    for i in np.flatnonzero(np.abs(variacao) > MAX_SALTO_DIARIO):
+        pct = f"{variacao[i] * 100:+.1f}".replace(".", ",")
+        avisos.append(f"Variação de {pct}% em {dia(int(i))}: confira se foi movimento real, desdobramento ou erro da fonte.")
+    return limpo, " ".join(avisos) or None
+
+
 def fetch_b3_klines(
     ticker: str,
     days: int = 730,
@@ -273,7 +305,10 @@ def sincronizar_etfs_b3(
 
 
 def carregar_etfs_b3_salvos(pasta_b3: Path | None = None) -> dict[str, pd.DataFrame]:
-    """Carrega todos os CSVs reais de ETFs/ações da B3 já sincronizados em validacao/b3/."""
+    """Carrega os CSVs da B3 já sincronizados em validacao/b3/, só com o trecho de preços confiável.
+
+    Quando houve recorte, a explicação fica em `df.attrs["aviso"]`.
+    """
     b3_dir = pasta_b3 or (Path(__file__).resolve().parent.parent / "validacao" / "b3")
     if not b3_dir.exists():
         return {}
@@ -281,8 +316,9 @@ def carregar_etfs_b3_salvos(pasta_b3: Path | None = None) -> dict[str, pd.DataFr
     for csv_file in sorted(b3_dir.glob("*-1d.csv")):
         tk = csv_file.stem.replace("-1d", "").upper()
         try:
-            df = carregar_csv_tradingview(csv_file)
+            df, aviso = recortar_historico_confiavel(carregar_csv_tradingview(csv_file))
             if len(df) >= 30:
+                df.attrs["aviso"] = aviso
                 out[tk] = df
         except Exception:
             continue
