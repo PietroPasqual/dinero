@@ -991,7 +991,7 @@ body.light-theme .plain-verdict {
 .kpi-grid .kpi:nth-child(3) { animation-delay: .52s; }
 .kpi-grid .kpi:nth-child(4) { animation-delay: .58s; }
 .kpi-grid .kpi:nth-child(5) { animation-delay: .64s; }
-.kpi-grid .kpi:nth-child(6) { animation-delay: .70s; }
+.kpi-grid .kpi:nth-child(n+6) { animation-delay: .70s; }
 .mkt-chip, .kpi, .pane-wrap, .hud, .sidebar, .topbar, .disclaimer { will-change: transform, opacity; }
 @media (prefers-reduced-motion: reduce) {
   #splash { display: none; }
@@ -1364,7 +1364,18 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-val" id="kpiFees">—</div>
             <div class="kpi-sub" id="kpiTrades">—</div>
           </div>
+          <div class="kpi">
+            <div class="kpi-label">Líquido de IR<span class="tip" title="Retorno da estratégia descontando o imposto de renda estimado, com venda de tudo no último dia. Toque em 'Como o IR é estimado?' para ver as regras.">?</span></div>
+            <div class="kpi-val" id="kpiLiq">—</div>
+            <div class="kpi-sub" id="kpiLiqFinal">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">CDI Líquido de IR</div>
+            <div class="kpi-val cdi-c" id="kpiLiqCdi">—</div>
+            <div class="kpi-sub" id="kpiLiqBh">—</div>
+          </div>
         </div>
+        <button id="irHelpBtn" class="mini-btn" type="button" style="margin-top:8px;">Como o IR é estimado?</button>
 
 
         <div class="dom-bar-wrap" aria-label="Proporção média entre Caixa CDI e Exposição em Risco">
@@ -1414,7 +1425,7 @@ body.light-theme #dataFreshness { color:#475569; }
         <div class="section-title">Comparar Todas as Estratégias (Clique para abrir)</div>
         <table class="cmp-table" aria-label="Comparação lado a lado das estratégias">
           <thead>
-            <tr><th>Estratégia</th><th class="r">Ret.</th><th class="r">Exc.CDI</th><th class="r">DD</th></tr>
+            <tr><th>Estratégia</th><th class="r">Ret.</th><th class="r">Líq. IR</th><th class="r">Exc. líq.</th><th class="r">DD</th></tr>
           </thead>
           <tbody id="cmpBody"></tbody>
         </table>
@@ -1469,6 +1480,16 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-label">Pico / Pior Queda</div>
             <div class="kpi-val" id="apPeak">—</div>
             <div class="kpi-sub" id="apDd">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Se Vender Hoje, Líquido</div>
+            <div class="kpi-val" id="apLiq">—</div>
+            <div class="kpi-sub" id="apLiqIr">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">CDI Líquido de IR</div>
+            <div class="kpi-val cdi-c" id="apCdiLiq">—</div>
+            <div class="kpi-sub" id="apDiffLiq">—</div>
           </div>
         </div>
         <div id="apNote" class="port-desc" style="margin-top:10px;">
@@ -1671,6 +1692,26 @@ function selicPorData(dates) {
   });
 }
 
+// Datas de CSV (ISO, Unix, dd/mm/aaaa ou mm/dd/aaaa) viram AAAA-MM-DD. O formato vale para a coluna inteira:
+// só é aceito se todas as datas existirem e estiverem em ordem. Senão devolve null.
+function datasIso(textos) {
+  const ler = (texto, mesPrimeiro) => {
+    const t = texto.trim(), b = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (b) return mesPrimeiro ? `${b[3]}-${b[1]}-${b[2]}` : `${b[3]}-${b[2]}-${b[1]}`;
+    if (/^(\d{9,10}|\d{12,13})$/.test(t)) return new Date(t.length > 10 ? +t : t * 1000).toISOString().slice(0, 10);
+    return t.slice(0, 10);
+  };
+  const existe = d => {
+    const ms = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(d + 'T00:00:00Z') : NaN;
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d;
+  };
+  for (const mesPrimeiro of [false, true]) {
+    const datas = textos.map(t => ler(t, mesPrimeiro));
+    if (datas.every((d, i) => existe(d) && (i === 0 || d >= datas[i - 1]))) return datas;
+  }
+  return null;
+}
+
 function tituloAtivo(asset) {
   if (asset === 'CUSTOM') return 'CSV Importado';
   return ({ BTCBRL: 'BTC/BRL', USDTBRL: 'USDT/BRL' }[asset] || asset) + ' · 1D';
@@ -1697,7 +1738,7 @@ function runStrategyWeights(name, ohlc, maxW, barrasAno = 365) {
     const volD = calcRollingStd(lr, 20);
     let cur = 0;
     for (let i = 100; i < n; i++) {
-      const annVol = volD[i] * Math.sqrt(365);
+      const annVol = volD[i] * Math.sqrt(barrasAno);
       const desired = (c[i] > macro[i] && annVol > 1e-6) ? Math.min(maxW, 0.12 / Math.max(annVol, 0.05)) : 0;
       if (desired === 0) cur = 0;
       else if (cur === 0 || Math.abs(desired - cur) >= 0.05) cur = desired;
@@ -1828,7 +1869,7 @@ function selicDiariaAtual() {
   return EMBEDDED_DATA.selic.slice().reverse().find(x => x > 0) || 0.0005;
 }
 
-function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000) {
+function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000, barrasAno = 365) {
   const o = ohlc.o, h = ohlc.h, l = ohlc.l, c = ohlc.c, n = c.length;
   if (n < 40) return null;
 
@@ -1882,14 +1923,18 @@ function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
+  // O horizonte é em dias corridos; a B3 tem só ~21 pregões em 30 dias.
+  const passos = Math.max(1, Math.round(horizon * barrasAno / 365));
+  // CSV intradiário tem milhares de barras no horizonte: menos simulações para não travar a página.
+  nPaths = Math.max(500, Math.min(nPaths, Math.floor(450000 / passos)));
   const paths = [];
   let hitStop = 0, beatCdi = 0;
   for (let p = 0; p < nPaths; p++) {
-    const arr = new Float64Array(horizon + 1);
+    const arr = new Float64Array(passos + 1);
     arr[0] = lastPrice;
     let sigT = sigma0;
     let hit = false;
-    for (let t = 1; t <= horizon; t++) {
+    for (let t = 1; t <= passos; t++) {
       const z = zPool.length ? zPool[Math.floor(rand() * zPool.length)] : 0;
       const shock = sigT * z;
       arr[t] = arr[t - 1] * Math.exp(-0.5 * sigT * sigT + shock);
@@ -1898,14 +1943,14 @@ function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000) {
       sigT = Math.max(0.002, Math.sqrt(0.84 * sigT * sigT + 0.08 * shock * shock + 0.08 * sigmaLT * sigmaLT));
     }
     if (hit) hitStop++;
-    if (arr[horizon] >= cdiTarget) beatCdi++;
+    if (arr[passos] >= cdiTarget) beatCdi++;
     paths.push(arr);
   }
 
-  const p10 = new Float64Array(horizon + 1);
-  const p50 = new Float64Array(horizon + 1);
-  const p90 = new Float64Array(horizon + 1);
-  for (let t = 0; t <= horizon; t++) {
+  const p10 = new Float64Array(passos + 1);
+  const p50 = new Float64Array(passos + 1);
+  const p90 = new Float64Array(passos + 1);
+  for (let t = 0; t <= passos; t++) {
     const col = paths.map(a => a[t]).sort((a, b) => a - b);
     p10[t] = col[Math.floor(0.10 * (nPaths - 1))];
     p50[t] = col[Math.floor(0.50 * (nPaths - 1))];
@@ -1913,12 +1958,116 @@ function buildVolRiskCone(ohlc, atr14, selicDia, horizon = 30, nPaths = 5000) {
   }
   return {
     horizon,
+    passos,
     nPaths,
-    sigmaAnnPct: sigma0 * Math.sqrt(365) * 100,
+    sigmaAnnPct: sigma0 * Math.sqrt(barrasAno) * 100,
     p10, p50, p90,
     stopProbPct: (hitStop / nPaths) * 100,
     beatCdiProbPct: (beatCdi / nPaths) * 100,
   };
+}
+
+// Sharpe e Sortino do excesso sobre o CDI, anualizados pelas barras reais do ativo (cripto 365, B3 ~250).
+function indicesRisco(excesso, barrasAno) {
+  const n = excesso.length;
+  let soma = 0, negSq = 0, negCnt = 0, varEx = 0;
+  for (const x of excesso) { soma += x; if (x < 0) { negSq += x * x; negCnt++; } }
+  const media = soma / Math.max(n, 1);
+  for (const x of excesso) varEx += (x - media) * (x - media);
+  const desvio = Math.sqrt(varEx / Math.max(n - 1, 1));
+  const desvioNeg = negCnt > 1 ? Math.sqrt(negSq / negCnt) : 0;
+  const anual = Math.sqrt(barrasAno);
+  return {
+    sharpe: desvio > 1e-12 ? media / desvio * anual : 0,
+    sortino: desvioNeg > 1e-12 ? media / desvioNeg * anual : 0,
+  };
+}
+
+// ── Imposto de renda estimado (pessoa física, operações comuns) ────
+// Lei 11.033/2004, art. 1º: prazo em dias corridos.
+function aliquotaRendaFixa(dias) {
+  return dias <= 180 ? 0.225 : dias <= 360 ? 0.20 : dias <= 720 ? 0.175 : 0.15;
+}
+
+function regraIr(asset) {
+  if (asset === 'BTCBRL' || asset === 'USDTBRL') return 'cripto';
+  const item = (EMBEDDED_DATA.extraAssets || {})[asset];
+  return item && item.classe === 'etf_rf' ? 'etf_rf' : 'etf_rv';
+}
+
+// Imposto sobre as vendas de um mês. `m` = { vendas, ganhos (só os positivos), saldo (ganhos - perdas) }.
+// cripto: isento se as vendas do mês somarem até R$ 35 mil; acima, 15% dos ganhos, sem abater perdas.
+// etf_rf: 15% na fonte por venda com ganho (Lei 13.043/2014, art. 2º, prazo médio > 720 dias).
+// etf_rv: 15% do saldo do mês, abatendo prejuízo de meses anteriores (Lei 11.033/2004, art. 2º).
+function impostoDoMes(regra, m, prejuizo = 0) {
+  if (regra === 'cripto') return { imposto: m.vendas > 35000 ? m.ganhos * 0.15 : 0, prejuizo: 0 };
+  if (regra === 'etf_rf') return { imposto: m.ganhos * 0.15, prejuizo: 0 };
+  const base = m.saldo - prejuizo;
+  return { imposto: Math.max(0, base) * 0.15, prejuizo: Math.max(0, -base) };
+}
+
+// Repete a simulação do painel pagando o imposto quando ele ocorre e vendendo tudo no último dia.
+// Caixa em renda fixa sai do lote mais antigo, com IOF (< 30 dias) e IR regressivo. Ativos: custo médio.
+function simularLiquido({ datas, selic, precos, pesos, regra, capital, fee }) {
+  const n = datas.length, k = precos.length;
+  const iso = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  // Sem data válida, cada barra conta como um dia e cada 30 barras como um mês.
+  const dia = datas.map((d, i) => iso(d) ? Date.parse(d) / 86400000 : i);
+  const mesDe = i => iso(datas[i]) ? datas[i].slice(0, 7) : Math.floor(i / 30);
+  const valor = new Array(k).fill(0), custo = new Array(k).fill(0), pesoAnt = new Array(k).fill(0);
+  const lotes = []; // { dia, cotas, preco } em cotas do CDI acumulado
+  let cota = 1, cotas = 0, conta = capital, prejuizo = 0, mes = { vendas: 0, ganhos: 0, saldo: 0 };
+
+  const vender = (a, v) => {
+    const ganho = v * (1 - custo[a] / valor[a]);
+    custo[a] -= custo[a] * v / valor[a];
+    valor[a] -= v;
+    conta += v;
+    mes.vendas += v; mes.saldo += ganho; mes.ganhos += Math.max(0, ganho);
+  };
+  const liquidoPorCota = (lote, hoje) => {
+    const ganho = Math.max(0, cota - lote.preco), dias = hoje - lote.dia;
+    const iof = dias < 30 ? Math.floor(100 * (30 - dias) / 30) / 100 : 0;
+    return cota - ganho * (iof + (1 - iof) * aliquotaRendaFixa(dias));
+  };
+  const resgatar = (falta, hoje) => {
+    while (falta > 1e-9 && lotes.length) {
+      const lote = lotes[0], porCota = liquidoPorCota(lote, hoje);
+      const q = Math.min(lote.cotas, falta / porCota);
+      lote.cotas -= q; cotas -= q; conta += q * porCota; falta -= q * porCota;
+      if (lote.cotas <= 1e-12) lotes.shift();
+    }
+  };
+  const fecharMes = () => {
+    const r = impostoDoMes(regra, mes, prejuizo);
+    conta -= r.imposto; prejuizo = r.prejuizo;
+    mes = { vendas: 0, ganhos: 0, saldo: 0 };
+  };
+
+  for (let i = 1; i < n; i++) {
+    const total = valor.reduce((s, v) => s + v, 0) + cotas * cota + conta;
+    let giro = 0;
+    const alvo = pesos.map(p => p[i - 1] * total);
+    for (let a = 0; a < k; a++) {
+      giro += Math.abs(pesos[a][i - 1] - pesoAnt[a]);
+      pesoAnt[a] = pesos[a][i - 1];
+      if (alvo[a] < valor[a]) vender(a, valor[a] - alvo[a]);
+    }
+    for (let a = 0; a < k; a++) {
+      if (alvo[a] > valor[a]) { const c = alvo[a] - valor[a]; valor[a] += c; custo[a] += c; conta -= c; }
+    }
+    if (conta > 1e-9) { lotes.push({ dia: dia[i - 1], cotas: conta / cota, preco: cota }); cotas += conta / cota; conta = 0; }
+    else if (conta < 0) resgatar(-conta, dia[i - 1]);
+
+    for (let a = 0; a < k; a++) valor[a] *= precos[a][i] / precos[a][i - 1];
+    cota *= 1 + selic[i];
+    conta -= giro * fee * total;
+    if (mesDe(i) !== mesDe(i - 1)) fecharMes();
+  }
+  for (let a = 0; a < k; a++) if (valor[a] > 0) vender(a, valor[a]);
+  fecharMes();
+  resgatar(Infinity, dia[n - 1]);
+  return conta;
 }
 
 function recompute() {
@@ -1974,24 +2123,21 @@ function recompute() {
     donHi[i] = hi; donLo[i] = lo;
   }
 
-  let meanEx = 0;
-  for (let i = 0; i < excessBars.length; i++) meanEx += excessBars[i];
-  meanEx /= Math.max(excessBars.length, 1);
-  let varEx = 0;
-  for (let i = 0; i < excessBars.length; i++) { const d = excessBars[i] - meanEx; varEx += d * d; }
-  const stdEx = Math.sqrt(varEx / Math.max(excessBars.length - 1, 1));
-  const sharpeCdi = stdEx > 1e-12 ? (meanEx / stdEx) * Math.sqrt(365) : 0;
+  const { sharpe: sharpeCdi, sortino: sortinoCdi } = indicesRisco(excessBars, barrasPorAno(dates));
 
   let maxDd = 0, maxDdIdx = 0;
   for (let i = 0; i < n; i++) if (dd[i] < maxDd) { maxDd = dd[i]; maxDdIdx = i; }
-  let negSq = 0, negCnt = 0;
-  for (let i = 0; i < excessBars.length; i++) if (excessBars[i] < 0) { negSq += excessBars[i] * excessBars[i]; negCnt++; }
-  const downStd = negCnt > 1 ? Math.sqrt(negSq / negCnt) : 0;
-  const sortinoCdi = downStd > 1e-12 ? (meanEx / downStd) * Math.sqrt(365) : 0;
 
   const retPct = (eq[n - 1] / eq[0] - 1) * 100;
   const cdiPct = (cdiEq[n - 1] / cdiEq[0] - 1) * 100;
   const bhPct = (bhEq[n - 1] / bhEq[0] - 1) * 100;
+
+  // Líquido de IR: mesma simulação, com imposto e venda total no último dia.
+  const ir = { datas: dates, precos: [ohlc.c], regra: regraIr(state.asset), capital: state.capital };
+  const liq = (pesos, selicCaixa, fee) => (simularLiquido({ ...ir, pesos: [pesos], selic: selicCaixa, fee }) / state.capital - 1) * 100;
+  const zeros = new Float64Array(n), uns = new Float64Array(n).fill(1);
+  const retLiq = liq(pos, state.useCdi ? selic : zeros, feeRate);
+  const cdiLiq = liq(zeros, selic, 0), bhLiq = liq(uns, selic, 0);
 
   computed = {
     dates, selic, ohlc, decimals, pos, eq, cdiEq, bhEq, dd,
@@ -1999,6 +2145,7 @@ function recompute() {
     metrics: {
       retPct, finalCap: eq[n - 1], cdiPct, bhPct, maxDd, maxDdDate: dates[maxDdIdx], sharpeCdi, sortinoCdi,
       excessCdi: retPct - cdiPct,
+      retLiq, cdiLiq, bhLiq,
       pctOfCdi: cdiPct > 0.01 ? (retPct / cdiPct) * 100 : 0,
       avgExp: (sumExp / Math.max(n - 1, 1)) * 100,
       feesPct: totalFees * 100,
@@ -2072,6 +2219,10 @@ function updateSidebarKPIs() {
   set('kpiRet', fmtPct(m.retPct), 'kpi-val ' + (m.retPct >= 0 ? 'pos' : 'neg'));
   set('kpiFinal', fmtBRL(m.finalCap, 0));
   set('kpiCdi', fmtPct(m.cdiPct));
+  set('kpiLiq', fmtPct(m.retLiq), 'kpi-val ' + (m.retLiq >= 0 ? 'pos' : 'neg'));
+  set('kpiLiqFinal', fmtBRL(state.capital * (1 + m.retLiq / 100), 0));
+  set('kpiLiqCdi', fmtPct(m.cdiLiq));
+  set('kpiLiqBh', `Só segurar o ativo: ${fmtPct(m.bhLiq)}`);
   set('kpiPctCdi', m.pctOfCdi.toFixed(1).replace('.', ',') + '% do CDI');
   set('kpiExcess', (m.excessCdi >= 0 ? '+' : '') + m.excessCdi.toFixed(2).replace('.', ',') + ' p.p.', 'kpi-val ' + (m.excessCdi >= 0 ? 'pos' : 'neg'));
   set('kpiSharpe', `Sharpe ${m.sharpeCdi.toFixed(2).replace('.', ',')} · Sortino ${m.sortinoCdi.toFixed(2).replace('.', ',')}`);
@@ -2097,7 +2248,7 @@ function updateSidebarKPIs() {
     const cdiCmp = m.excessCdi >= 0
       ? `superou o CDI em +${m.excessCdi.toFixed(2).replace('.', ',')} p.p.`
       : `ficou ${Math.abs(m.excessCdi).toFixed(2).replace('.', ',')} p.p. abaixo do CDI (${fmtPct(m.cdiPct)})`;
-    vMsg.innerHTML = `<strong>Leitura rápida:</strong> com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong> — ${cdiCmp}, contra <strong>${fmtPct(m.bhPct)}</strong> de só segurar o ativo. Status: <strong>${st.texto}</strong>.${aviso ? ` <strong>Atenção:</strong> ${aviso}` : ''}`;
+    vMsg.innerHTML = `<strong>Leitura rápida:</strong> com ${fmtBRL(state.capital, 0)} em <strong>${state.asset}</strong> (${stratName}), você terminaria com <strong>${fmtBRL(m.finalCap, 0)} (${fmtPct(m.retPct)})</strong> — ${cdiCmp}, contra <strong>${fmtPct(m.bhPct)}</strong> de só segurar o ativo. Descontando o IR estimado: <strong>${fmtPct(m.retLiq)}</strong>, contra <strong>${fmtPct(m.cdiLiq)}</strong> do CDI líquido. Status: <strong>${st.texto}</strong>.${aviso ? ` <strong>Atenção:</strong> ${aviso}` : ''}`;
     vDot.className = 'verdict-dot ' + (m.excessCdi >= 0 && st.aprovada ? 'good' : (m.retPct > 0 ? 'warn' : 'bad'));
   }
 
@@ -2133,8 +2284,12 @@ function renderBrazilianPortfolios() {
       sumCdi += w[0]; sumUsd += w[1]; sumBtc += w[2];
     }
     const ret = (eq - 1) * 100, cdiRet = (cdi - 1) * 100;
+    const liq = (simularLiquido({
+      datas: d.dates, selic, precos: [usd, btc], pesos: [W.map(w => w[1]), W.map(w => w[2])],
+      regra: 'cripto', capital: state.capital, fee,
+    }) / state.capital - 1) * 100;
     return {
-      nome, desc, ret, pctCdi: (ret / cdiRet) * 100, maxDd,
+      nome, desc, ret, liq, pctCdi: (ret / cdiRet) * 100, maxDd,
       pesos: `${Math.round(sumCdi / (n - 1) * 100)}/${Math.round(sumUsd / (n - 1) * 100)}/${Math.round(sumBtc / (n - 1) * 100)}`,
       cost: cost * 100,
     };
@@ -2224,6 +2379,7 @@ function renderBrazilianPortfolios() {
         <span class="${it.ret >= 0 ? 'pos' : 'neg'}">${fmtPct(it.ret)}</span>
       </div>
       <div class="port-meta">
+        <span>Líq. IR ${fmtPct(it.liq)}</span>
         <span>${it.pctCdi.toFixed(1).replace('.', ',')}% CDI</span>
         <span>DD ${it.maxDd.toFixed(2).replace('.', ',')}%</span>
         <span>${it.pesos}</span>
@@ -2503,7 +2659,7 @@ function renderProjection() {
   if (panel.hidden || !computed) return;
 
   const { dates, decimals, ohlc, atr14 } = computed;
-  const vc = buildVolRiskCone(ohlc, atr14, selicDiariaAtual(), state.forecastHorizon);
+  const vc = buildVolRiskCone(ohlc, atr14, selicDiariaAtual(), state.forecastHorizon, 5000, barrasPorAno(dates));
   const content = document.getElementById('projectionContent');
   const info = document.getElementById('projectionInfo');
   content.hidden = !vc;
@@ -2532,7 +2688,7 @@ function renderProjection() {
   const low = Math.min(...vc.p10), high = Math.max(...vc.p90);
   const pad = Math.max((high - low) * 0.1, high * 0.005);
   const min = Math.max(0, low - pad), max = high + pad;
-  const xOf = day => PAD_L + day * plotW / vc.horizon;
+  const xOf = passo => PAD_L + passo * plotW / vc.passos;
   const yOf = price => PAD_T + (max - price) / (max - min) * plotH;
 
   drawGridY(ctx, w, h, min, max, value => value.toLocaleString('pt-BR', {
@@ -2541,8 +2697,8 @@ function renderProjection() {
   ctx.fillStyle = 'rgba(59, 130, 246, 0.26)';
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(vc.p90[0]));
-  for (let day = 1; day <= vc.horizon; day++) ctx.lineTo(xOf(day), yOf(vc.p90[day]));
-  for (let day = vc.horizon; day >= 0; day--) ctx.lineTo(xOf(day), yOf(vc.p10[day]));
+  for (let day = 1; day <= vc.passos; day++) ctx.lineTo(xOf(day), yOf(vc.p90[day]));
+  for (let day = vc.passos; day >= 0; day--) ctx.lineTo(xOf(day), yOf(vc.p10[day]));
   ctx.closePath();
   ctx.fill();
 
@@ -2550,7 +2706,7 @@ function renderProjection() {
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(vc.p50[0]));
-  for (let day = 1; day <= vc.horizon; day++) ctx.lineTo(xOf(day), yOf(vc.p50[day]));
+  for (let day = 1; day <= vc.passos; day++) ctx.lineTo(xOf(day), yOf(vc.p50[day]));
   ctx.stroke();
 
   const mid = Math.floor(vc.horizon / 2);
@@ -2558,9 +2714,9 @@ function renderProjection() {
   ctx.textAlign = 'left';
   ctx.fillText('Dia 0', xOf(0), h - 8);
   ctx.textAlign = 'center';
-  ctx.fillText(`+${mid} dias`, xOf(mid), h - 8);
+  ctx.fillText(`+${mid} dias`, xOf(mid * vc.passos / vc.horizon), h - 8);
   ctx.textAlign = 'right';
-  ctx.fillText(`+${vc.horizon} dias`, xOf(vc.horizon), h - 8);
+  ctx.fillText(`+${vc.horizon} dias`, xOf(vc.passos), h - 8);
 }
 
 function renderEquityPane() {
@@ -2878,18 +3034,21 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
       document.getElementById('csvStatus').textContent = 'Erro: faltam colunas open, high, low, close.';
       return;
     }
-    const dates = [], o = [], h = [], l = [], c = [];
+    const textos = [], o = [], h = [], l = [], c = [];
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split(',');
       const ov = Number(cols[iO]), hv = Number(cols[iH]), lv = Number(cols[iL]), cv = Number(cols[iC]);
       if (!Number.isFinite(cv) || cv <= 0) continue;
-      dates.push(iT >= 0 ? cols[iT].slice(0, 10) : String(i));
+      if (iT >= 0 && !(cols[iT] || '').trim()) continue;
+      textos.push(iT >= 0 ? cols[iT] : '');
       o.push(ov); h.push(hv); l.push(lv); c.push(cv);
     }
     if (c.length < 30) {
       document.getElementById('csvStatus').textContent = 'Erro: menos de 30 candles válidos encontrados.';
       return;
     }
+    const lidas = datasIso(textos);
+    const dates = lidas || textos.map((_, i) => String(i + 1));
     state.customAsset = { dates, selic: selicPorData(dates), ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
     const sel = document.getElementById('assetSelect');
     if (!sel.querySelector('option[value="CUSTOM"]')) {
@@ -2901,7 +3060,8 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
     sel.value = 'CUSTOM';
     state.asset = 'CUSTOM';
     state.viewStart = 0; state.viewEnd = dates.length;
-    document.getElementById('csvStatus').textContent = `Carregado: ${file.name} (${dates.length} barras).`;
+    document.getElementById('csvStatus').textContent = `Carregado: ${file.name} (${dates.length} barras).`
+      + (lidas ? '' : ' Atenção: datas ausentes, ilegíveis ou fora de ordem; cada barra foi contada como um dia, então CDI e imposto são aproximados.');
     recompute();
   };
   reader.readAsText(file);
@@ -3019,9 +3179,9 @@ function renderComparisonTable() {
   const sel = document.getElementById('strategySelect');
   const opts = Array.from(sel.options).map(o => ({ val: o.value, lbl: o.textContent.replace(/^BR · |^Clássica · /, '') }));
 
-  let cdiEnd = 1;
-  for (let i = 1; i < n; i++) cdiEnd *= (1 + selic[i]);
-  const cdiPct = (cdiEnd - 1) * 100;
+  const ir = { datas: dates, precos: [ohlc.c], regra: regraIr(state.asset), capital: state.capital };
+  const cdiLiq = computed.metrics.cdiLiq;
+  const selicCaixa = state.useCdi ? selic : new Float64Array(n);
 
   const rows = opts.map(o => {
     const pos = runStrategyWeights(o.val, ohlc, state.maxWeight, barrasPorAno(dates));
@@ -3036,14 +3196,16 @@ function renderComparisonTable() {
       if (d < maxDd) maxDd = d;
     }
     const ret = (eq - 1) * 100;
-    return { val: o.val, lbl: o.lbl, ret, exc: ret - cdiPct, maxDd };
-  }).sort((a, b) => b.ret - a.ret);
+    const liq = (simularLiquido({ ...ir, pesos: [pos], selic: selicCaixa, fee: feeRate }) / state.capital - 1) * 100;
+    return { val: o.val, lbl: o.lbl, ret, liq, exc: liq - cdiLiq, maxDd };
+  }).sort((a, b) => b.liq - a.liq);
 
   const tbody = document.getElementById('cmpBody');
   tbody.innerHTML = rows.map(r => `
     <tr class="cmp-row ${r.val === state.strategy ? 'active-row' : ''}" data-strat="${r.val}">
       <td>${r.lbl}</td>
       <td class="r ${r.ret >= 0 ? 'pos' : 'neg'}">${fmtPct(r.ret, 1)}</td>
+      <td class="r ${r.liq >= 0 ? 'pos' : 'neg'}">${fmtPct(r.liq, 1)}</td>
       <td class="r ${r.exc >= 0 ? 'pos' : 'neg'}">${(r.exc >= 0 ? '+' : '') + r.exc.toFixed(1).replace('.', ',')}</td>
       <td class="r">${r.maxDd.toFixed(1).replace('.', ',')}%</td>
     </tr>
@@ -3138,6 +3300,10 @@ const infoText = {
     title: 'Como ler a projeção',
     body: '<p>A projeção parte do último fechamento disponível. A faixa mostra os percentis 10 e 90 das simulações para cada dia. A linha P50 representa a mediana simulada.</p><p>Os caminhos são calculados a partir da volatilidade histórica e não garantem preços futuros.</p>',
   },
+  ir: {
+    title: 'Como o imposto é estimado',
+    body: '<p>É uma estimativa para pessoa física, com venda de tudo no último dia e imposto pago quando ocorre.</p><ul><li><strong>Caixa e CDI:</strong> IR de 22,5% a 15% conforme o prazo, e IOF em resgates antes de 30 dias.</li><li><strong>Bitcoin e USDT em corretora brasileira:</strong> isento se todas as suas vendas de cripto no mês somarem até R$ 35 mil. Acima disso, 15% sobre os ganhos. O painel só conhece as vendas desta simulação.</li><li><strong>B5P211:</strong> 15% na fonte sobre o ganho.</li><li><strong>BOVA11, GOLD11, IVVB11 e CSV local:</strong> 15% sobre o ganho, abatendo prejuízos anteriores.</li></ul><p>As taxas de negociação não são abatidas do ganho, então o imposto pode sair um pouco maior que o real. Não inclui corretagem extra, day trade, ganhos acima de R$ 5 milhões, a isenção de ações até R$ 20 mil por mês nem a sua declaração anual. Confirme com um contador antes de decidir.</p>',
+  },
   painel: {
     title: 'Como ler o painel',
     body: '<p>Escolha o ativo e a estratégia no topo. A leitura rápida resume o resultado da simulação histórica e a comparação com a Selic.</p><p>No gráfico, escolha o período e use as setas para navegar. Níveis de risco mostra valores calculados a partir do último candle visível. Projeção abre uma simulação separada baseada no último fechamento disponível.</p><p>Os cartões mostram o período completo da base. Toque em PTAX ou Selic para entender cada referência.</p>',
@@ -3152,6 +3318,7 @@ function openInfo(key) {
 }
 document.getElementById('chipPtax').addEventListener('click', () => openInfo('ptax'));
 document.getElementById('chipSelic').addEventListener('click', () => openInfo('selic'));
+document.getElementById('irHelpBtn').addEventListener('click', () => openInfo('ir'));
 document.getElementById('projectionHelpBtn').addEventListener('click', () => openInfo('projecao'));
 document.getElementById('helpDashboardBtn').addEventListener('click', () => openInfo('painel'));
 document.getElementById('closeInfoBtn').addEventListener('click', () => infoDialog.close());
@@ -3251,7 +3418,7 @@ window.addEventListener('keydown', (e) => {
 
 function computeAporteMetrics() {
   if (!computed || !state.myAporte || !state.myAporte.active) {
-    ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd'].forEach(id => {
+    ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.textContent = '—';
     });
@@ -3289,6 +3456,12 @@ function computeAporteMetrics() {
   const cdiPct = (cdiMult - 1) * 100;
   const diffBrl = saldoAtual - cdiSaldo;
   const diffPp = retPct - cdiPct;
+  const irVenda = impostoDoMes(regraIr(state.asset), { vendas: saldoAtual, ganhos: Math.max(0, lucroBrl), saldo: lucroBrl }).imposto;
+  const saldoLiq = saldoAtual - irVenda;
+  const cdiSaldoLiq = simularLiquido({
+    datas: dates.slice(idx), selic: selic.slice(idx), precos: [ohlc.c.slice(idx)],
+    pesos: [new Float64Array(dates.length - idx)], regra: 'cripto', capital: amount, fee: 0,
+  });
 
   const set = (id, txt, cls) => {
     const el = document.getElementById(id);
@@ -3301,6 +3474,10 @@ function computeAporteMetrics() {
   set('apPrecoRef', `Ref (${dates[idx]} ${state.myAporte.time}): ${fmtBRL(entryPrice, decimals)}`);
   set('apCdi', fmtBRL(cdiSaldo, 2));
   set('apDiffCdi', `vs CDI: ${(diffPp >= 0 ? '+' : '') + diffPp.toFixed(2).replace('.', ',')} p.p. (${diffBrl >= 0 ? '+' : ''}${fmtBRL(diffBrl, 0)})`);
+  set('apLiq', fmtBRL(saldoLiq, 2), 'kpi-val ' + (saldoLiq >= amount ? 'pos' : 'neg'));
+  set('apLiqIr', irVenda > 0 ? `IR estimado: ${fmtBRL(irVenda, 2)}` : 'Sem IR nesta venda');
+  set('apCdiLiq', fmtBRL(cdiSaldoLiq, 2));
+  set('apDiffLiq', `Seu aporte: ${saldoLiq >= cdiSaldoLiq ? '+' : '-'}${fmtBRL(Math.abs(saldoLiq - cdiSaldoLiq), 0)}`);
   set('apPeak', fmtPct(maxGainPct, 1), 'kpi-val pos');
   set('apDd', `Pior queda: ${maxDdPct.toFixed(2).replace('.', ',')}%`);
 

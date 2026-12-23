@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .b3 import carregar_etfs_b3_salvos
+from .b3 import B3_CATALOG, carregar_etfs_b3_salvos
 from .brasil import carregar_base_brasil_melhor
 from .journal import load_experiments
 
@@ -167,6 +167,7 @@ def _build_dinero_view_html(
             "dates": dates_b,
             "selic": [round(x, 7) for x in _selic_por_data(dates_b, df)],
             "cdiPorData": True,
+            "classe": B3_CATALOG[tk].classe if tk in B3_CATALOG else None,
             "aviso": b3_df.attrs.get("aviso"),
             "ohlc": {
                 "o": [round(float(x), dec_b) for x in b3_df["open"].tolist()],

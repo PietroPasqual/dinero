@@ -182,7 +182,7 @@ class TestTemplateJs(unittest.TestCase):
         emb = {"dates": ["a", "b", "c"], "selic": [0.0004, 0.0005, 0]}
         self.assertEqual(_rodar_js(["selicDiariaAtual"], "return selicDiariaAtual();", emb), 0.0005)
         html = TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn("buildVolRiskCone(ohlc, atr14, selicDiariaAtual(), state.forecastHorizon)", html)
+        self.assertIn("buildVolRiskCone(ohlc, atr14, selicDiariaAtual(), state.forecastHorizon", html)
 
     def test_projecao_estavel(self) -> None:
         rng = np.random.default_rng(7)
@@ -196,6 +196,138 @@ class TestTemplateJs(unittest.TestCase):
         self.assertGreaterEqual(r["padrao"][2], 5000)
         self.assertLess(abs(r["padrao"][0] - r["ref"][0]), 2.0)
         self.assertLess(abs(r["padrao"][1] - r["ref"][1]), 2.0)
+
+    def test_projecao_de_30_dias_usa_pregoes_da_b3(self) -> None:
+        c = (100 * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.02, 300)))).tolist()
+        r = _rodar_js(["buildVolRiskCone"], f"""
+          const c = {json.dumps(c)}, x = {{ o: c, h: c.map(v => v * 1.01), l: c.map(v => v * 0.99), c }}, atr = c.map(v => v * 0.03);
+          const f = b => {{ const v = buildVolRiskCone(x, atr, 0.0005, 30, 500, b); return [v.p50.length, v.horizon, v.sigmaAnnPct]; }};
+          return [f(365), f(250)];""".replace("p50.length", "passos"))
+        self.assertEqual([r[0][:2], r[1][:2]], [[30, 30], [21, 30]])
+        self.assertAlmostEqual(r[1][2] / r[0][2], (250 / 365) ** 0.5)
+
+    def test_projecao_intradiaria_limita_o_trabalho(self) -> None:
+        r = _rodar_js(["buildVolRiskCone"], """
+          const c = Array.from({ length: 300 }, (_, i) => 100 + Math.sin(i)), x = { o: c, h: c.map(v => v + 1), l: c.map(v => v - 1), c };
+          const v = b => { const r = buildVolRiskCone(x, c.map(() => 2), 0.0005, 60, 5000, b); return [r.nPaths, r.passos]; };
+          return [v(365), v(365 * 96)];""")
+        self.assertEqual(r[0], [5000, 60])
+        self.assertLessEqual(r[1][0] * r[1][1], 500 * 5760)
+        self.assertGreaterEqual(r[1][0], 500)
+
+    def test_sharpe_e_sortino_anualizados_pelos_pregoes(self) -> None:
+        r = _rodar_js(["indicesRisco"], """
+          const x = [0.01, -0.005, 0.004, -0.002];
+          return [indicesRisco(x, 365), indicesRisco(x, 250), indicesRisco([0, 0, 0], 250)];""")
+        x = np.array([0.01, -0.005, 0.004, -0.002])
+        self.assertAlmostEqual(r[1]["sharpe"], x.mean() / x.std(ddof=1) * 250**0.5)
+        self.assertAlmostEqual(r[1]["sharpe"] / r[0]["sharpe"], (250 / 365) ** 0.5)
+        self.assertAlmostEqual(r[1]["sortino"] / r[0]["sortino"], (250 / 365) ** 0.5)
+        self.assertEqual(r[2], {"sharpe": 0, "sortino": 0})
+
+    def test_vol_target_mede_volatilidade_por_pregoes(self) -> None:
+        # Mesma série: com 250 barras por ano a vol anual é menor, então o peso para mirar 12% é maior.
+        r = _rodar_js(["calcEMA", "calcSMA", "calcRollingStd", "runStrategyWeights"], """
+          const c = Array.from({ length: 160 }, (_, i) => 100 * Math.pow(1.004, i) * (i % 2 ? 1.02 : 1));
+          return [365, 250].map(b => runStrategyWeights('vol_target_cdi_br', { c, h: c, l: c }, 1, b).at(-1));""")
+        self.assertAlmostEqual(r[1] / r[0], (365 / 250) ** 0.5, places=6)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js ausente")
+class TestImpostoDeRenda(unittest.TestCase):
+    """Regras: Lei 11.033/2004 (arts. 1º e 2º), Lei 13.043/2014 (art. 2º) e isenção de R$ 35 mil/mês em cripto."""
+
+    FUNCS = ["aliquotaRendaFixa", "impostoDoMes", "simularLiquido"]
+
+    def _sim(self, **kw) -> float:
+        base = {"fee": 0, "capital": 10000}
+        return _rodar_js(self.FUNCS, f"return simularLiquido({json.dumps({**base, **kw})});")
+
+    @staticmethod
+    def _datas(n: int, inicio: str = "2024-01-01") -> list[str]:
+        return pd.date_range(inicio, periods=n).strftime("%Y-%m-%d").tolist()
+
+    def test_tabela_regressiva(self) -> None:
+        r = _rodar_js(["aliquotaRendaFixa"], "return [180, 181, 360, 361, 720, 721].map(aliquotaRendaFixa);")
+        self.assertEqual(r, [0.225, 0.2, 0.2, 0.175, 0.175, 0.15])
+
+    def test_cdi_parado_paga_15_por_cento_do_ganho_apos_720_dias(self) -> None:
+        n = 731
+        liq = self._sim(datas=self._datas(n), selic=[0.0004] * n, precos=[[1.0] * n], pesos=[[0] * n], regra="cripto")
+        ganho = 10000 * (1.0004 ** (n - 1) - 1)
+        self.assertAlmostEqual(liq, 10000 + ganho * 0.85, places=4)
+
+    def test_cdi_com_menos_de_30_dias_paga_iof_e_ir(self) -> None:
+        n = 11  # 10 dias: IOF de 66% do rendimento, IR de 22,5% sobre o restante
+        liq = self._sim(datas=self._datas(n), selic=[0.001] * n, precos=[[1.0] * n], pesos=[[0] * n], regra="cripto")
+        ganho = 10000 * (1.001**10 - 1)
+        self.assertAlmostEqual(liq, 10000 + ganho * 0.34 * 0.775, places=4)
+
+    def _segurar(self, regra: str, capital: float, fim: float) -> float:
+        n = 40
+        precos = np.linspace(100, fim, n).tolist()
+        return self._sim(datas=self._datas(n), selic=[0] * n, precos=[precos], pesos=[[1] * n], regra=regra, capital=capital)
+
+    def test_cripto_isento_ate_35_mil_de_venda_no_mes_e_tributado_acima(self) -> None:
+        self.assertAlmostEqual(self._segurar("cripto", 10000, 200), 20000, places=4)
+        self.assertAlmostEqual(self._segurar("cripto", 20000, 200), 40000 - 20000 * 0.15, places=4)
+
+    def test_etf_paga_15_por_cento_sem_isencao_e_prejuizo_nao_paga(self) -> None:
+        for regra in ("etf_rv", "etf_rf"):
+            self.assertAlmostEqual(self._segurar(regra, 10000, 200), 20000 - 1500, places=4)
+            self.assertAlmostEqual(self._segurar(regra, 10000, 50), 5000, places=4)
+
+    def test_prejuizo_anterior_so_compensa_em_etf_de_renda_variavel(self) -> None:
+        # Perde 50% em janeiro (vende), ganha 50% em março (vende). Peso i vale para o retorno de i para i+1.
+        datas = ["2024-01-02", "2024-01-03", "2024-03-01", "2024-03-04", "2024-03-05"]
+        kw = dict(datas=datas, selic=[0] * 5, precos=[[100, 50, 50, 75, 75]], pesos=[[1, 0, 1, 0, 0]])
+        self.assertAlmostEqual(self._sim(regra="etf_rv", **kw), 7500, places=4)
+        self.assertAlmostEqual(self._sim(regra="etf_rf", **kw), 7500 - 2500 * 0.15, places=4)
+
+    def test_sem_ganho_tributavel_o_liquido_reproduz_o_bruto_do_painel(self) -> None:
+        rng = np.random.default_rng(1)
+        n = 200
+        p1, p2 = (np.exp(np.cumsum(rng.normal(0, 0.03, n))) for _ in range(2))
+        w1, w2 = rng.uniform(0, 0.5, n), rng.uniform(0, 0.5, n)
+        eq, ant = 1000.0, (0.0, 0.0)
+        for i in range(1, n):
+            w = (w1[i - 1], w2[i - 1])
+            giro = abs(w[0] - ant[0]) + abs(w[1] - ant[1])
+            eq *= 1 + w[0] * (p1[i] / p1[i - 1] - 1) + w[1] * (p2[i] / p2[i - 1] - 1) - giro * 0.0015
+            ant = w
+        liq = self._sim(datas=self._datas(n), selic=[0] * n, precos=[p1.tolist(), p2.tolist()],
+                        pesos=[w1.tolist(), w2.tolist()], regra="cripto", capital=1000, fee=0.0015)
+        self.assertAlmostEqual(liq, eq, places=6)
+
+    def test_datas_de_csv_viram_iso(self) -> None:
+        r = _rodar_js(["datasIso"], """return [
+          ['2025-01-31T10:00:00Z', ' 2025-02-01'], ['31/01/2025 10:00', '01/02/2025'], ['1738317600', '1738368000'],
+          ['1738317600000', '1738368000000'], ['01/31/2025', '02/01/2025'],
+        ].map(datasIso);""")
+        self.assertEqual(r, [["2025-01-31", "2025-02-01"]] * 5)
+
+    def test_datas_ilegiveis_ou_fora_de_ordem_sao_recusadas(self) -> None:
+        r = _rodar_js(["datasIso"], """return [
+          ['2025-01-31', 'n/a'], ['2025-01-31', ''], ['2025-02-01', '2025-01-31'], ['2025-02-30', '2025-03-01'], ['31/12/2025', '01/13/2026'],
+        ].map(datasIso);""")
+        self.assertEqual(r, [None] * 5)
+
+    def test_importacao_ignora_linha_sem_data_e_avisa_quando_nao_le_as_datas(self) -> None:
+        html = TEMPLATE.read_text(encoding="utf-8")
+        imp = html[html.index("// Local CSV Importer"):html.index("reader.readAsText(file)")]
+        self.assertIn("if (iT >= 0 && !(cols[iT] || '').trim()) continue;", imp)
+        self.assertIn("const dates = lidas || textos.map((_, i) => String(i + 1));", imp)
+        self.assertIn("cada barra foi contada como um dia", imp)
+
+    def test_sem_datas_o_mes_tem_30_barras(self) -> None:
+        # Ganha e depois perde o mesmo valor no mesmo mês: o saldo é zero e não há imposto.
+        kw = dict(selic=[0] * 5, precos=[[100, 200, 200, 100, 100]], pesos=[[1, 0, 1, 0, 0]], regra="etf_rv")
+        self.assertAlmostEqual(self._sim(datas=["1", "2", "3", "4", "5"], **kw), 10000, places=4)
+
+    def test_regra_por_ativo(self) -> None:
+        emb = {"extraAssets": {"B5P211": {"classe": "etf_rf"}, "GOLD11": {"classe": "etf_ouro"}}}
+        r = _rodar_js(["regraIr"], "return ['BTCBRL','USDTBRL','B5P211','GOLD11','CUSTOM'].map(regraIr);", emb)
+        self.assertEqual(r, ["cripto", "cripto", "etf_rf", "etf_rv", "etf_rv"])
 
 
 if __name__ == "__main__":
