@@ -10,6 +10,10 @@ import pandas as pd
 from .data_loader import INTERVAL_BARS_PER_YEAR, INTERVAL_HOURS
 
 
+CDI_ANUAL_PADRAO_PCT = 14.10  # Selic/CDI de referência quando nenhuma taxa é informada
+PREGOES_POR_ANO_B3 = 252
+
+
 @dataclass(frozen=True)
 class BacktestConfig:
     initial_capital: float = 1000.0
@@ -21,6 +25,7 @@ class BacktestConfig:
     currency: str = "USDT"
     cash_yield_annual_pct: float = 0.0  # Rendimento anual do caixa ocioso (ex.: 14.10 para Selic/CDI no Brasil)
     rf_tax_rate: float = 0.0            # Alíquota efetiva de IR sobre o rendimento do caixa RF (ex.: 0.15 = 15%)
+    bars_per_year: float | None = None  # None = calendário 24/7 do intervalo; a B3 só tem ~252 pregões
 
     def __post_init__(self) -> None:
         if self.initial_capital <= 0:
@@ -31,6 +36,12 @@ class BacktestConfig:
             raise ValueError("cash_yield_annual_pct não pode ser negativo.")
         if not 0.0 <= self.rf_tax_rate < 1.0:
             raise ValueError("rf_tax_rate deve estar entre 0 (inclusive) e 1 (exclusivo).")
+        if self.bars_per_year is not None and self.bars_per_year <= 0:
+            raise ValueError("bars_per_year precisa ser maior que zero.")
+
+    @property
+    def barras_por_ano(self) -> float:
+        return self.bars_per_year or INTERVAL_BARS_PER_YEAR.get(self.interval, 2190)
 
     @classmethod
     def for_market(
@@ -60,7 +71,7 @@ class BacktestConfig:
                 funding_rate_8h=0.0,
                 interval=interval,
                 currency="BRL",
-                cash_yield_annual_pct=14.10 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                cash_yield_annual_pct=CDI_ANUAL_PADRAO_PCT if cash_yield_annual_pct is None else cash_yield_annual_pct,
                 rf_tax_rate=rf_tax_rate,
             )
         if market == "b3_avista":
@@ -69,10 +80,11 @@ class BacktestConfig:
                 leverage=1.0,
                 fee_rate=0.0003,       # ~0.03% emolumentos + liquidação B3 (corretagem zero)
                 slippage_rate=0.0005,  # 0.05% spread médio em ações/ETFs líquidos da B3
+                bars_per_year=PREGOES_POR_ANO_B3,  # os candles da B3 são sempre diários
                 funding_rate_8h=0.0,
                 interval=interval,
                 currency="BRL",
-                cash_yield_annual_pct=14.10 if cash_yield_annual_pct is None else cash_yield_annual_pct,
+                cash_yield_annual_pct=CDI_ANUAL_PADRAO_PCT if cash_yield_annual_pct is None else cash_yield_annual_pct,
                 rf_tax_rate=rf_tax_rate,
             )
         if market == "spot_brl":
@@ -162,7 +174,7 @@ def resolve_cash_log_returns(
         return np.log1p(np.maximum(net_simple, -0.999999))
     if config.cash_yield_annual_pct <= 0.0:
         return np.zeros(n_returns, dtype=float)
-    bars_per_year = INTERVAL_BARS_PER_YEAR.get(config.interval, 2190)
+    bars_per_year = config.barras_por_ano
     annual_net = (config.cash_yield_annual_pct / 100.0) * (1.0 - config.rf_tax_rate)
     per_bar_log = float(np.log1p(annual_net)) / float(bars_per_year)
     return np.full(n_returns, per_bar_log, dtype=float)
@@ -281,7 +293,7 @@ def run_backtest_from_positions(
     final_capital = float(equity[-1])
     total_return_pct = (final_capital / config.initial_capital - 1.0) * 100.0
 
-    bars_per_year = INTERVAL_BARS_PER_YEAR.get(config.interval, 2190)
+    bars_per_year = config.barras_por_ano
     years = max(len(bar_returns) / bars_per_year, 1e-6)
     # Em log e com teto: anualizar um período curto com ganho grande estourava o float.
     cagr_pct = (float(np.exp(min(float(cum_log[-1]) / years, 50.0))) - 1.0) * 100.0

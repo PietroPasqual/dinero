@@ -95,12 +95,18 @@ if __name__ == "__main__":
         cfg, is_perms=1000, wf_perms=560, embargo_bars=6, seed=42,
     )
     lines = Path("experiments/journal.jsonl").read_text(encoding="utf-8").splitlines()
-    assert report.to_dict() == json.loads(lines[54])["report"]
+    antigo, novo = json.loads(lines[54])["report"], report.to_dict()
+    # Campos criados depois dessa rodada ficam de fora da comparação.
+    m_antigo, m_novo = antigo.pop("gate3_wf_metrics"), novo["gate3_wf_metrics"]
+    assert {k: novo[k] for k in antigo} == antigo
+    assert {k: m_novo[k] for k in m_antigo} == m_antigo
     print("Relatório reproduzido.")
 ```
 
 ## O que mudou nesta revisão
 
+- Em BRL, o Gate 3 só aprova quem rendeu mais que o CDI e mais que só segurar o ativo no mesmo trecho fora da amostra. Sem taxa informada, o CDI usado é 14,10% ao ano. No `spot_brl` o caixa parado não rende, então a exigência é dura para estratégias que ficam muito tempo fora do mercado; o modo `brasil_cdi` remunera esse caixa.
+- No mercado `b3_avista`, o CDI e as taxas anuais usam 252 pregões por ano, e não 365 dias.
 - O motor conta uma operação para o mínimo do Gate 3 quando ela fecha. Uma posição aberta no fim da série ainda afeta o patrimônio. Liquidação encerra a operação.
 - O Gate 4 compara o p-valor com o limite corrigido antes de arredondar para exibição. O painel conta aprovações para simulação usando dados reais e a decisão corrigida.
 - O primeiro treino do walk-forward é idêntico em todas as permutações do Gate 4. O motor reaproveita o ajuste do Gate 1 nessa janela e refaz a busca nas janelas seguintes. A rodada de BTC/BRL produziu as mesmas métricas e distribuições antes e depois dessa otimização.

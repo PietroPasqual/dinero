@@ -2192,7 +2192,7 @@ function renderGatesPanel() {
   const items = [
     { lbl: `G1 · Treino (PF ${g.g1_pf.toFixed(2)} | Platô ${g.g1_plato.toFixed(0)}%)`, ok: g.g1_ok },
     { lbl: `G2 · Permutação IS (p = ${g.g2_p.toFixed(4)})`, ok: g.g2_ok },
-    { lbl: `G3 · OOS (${g.g3_ret >= 0 ? '+' : ''}${g.g3_ret.toFixed(1)}% | ${g.g3_trades} trades)`, ok: g.g3_ok },
+    { lbl: `G3 · OOS (${g.g3_ret >= 0 ? '+' : ''}${g.g3_ret.toFixed(1)}% | ${g.g3_trades} trades${g.g3_cdi != null ? ` | CDI ${fmtPct(g.g3_cdi, 1)}` : ''}${g.g3_bh != null ? ` | segurar ${fmtPct(g.g3_bh, 1)}` : ''})`, ok: g.g3_ok },
     { lbl: `G4 · Permutação OOS (p = ${g.g4_p.toFixed(4)})`, ok: g.g4_ok },
   ];
   const bonfAlpha = g.bonferroni_alpha != null ? g.bonferroni_alpha.toFixed(5) : '0.05000';

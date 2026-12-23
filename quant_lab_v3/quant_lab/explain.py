@@ -197,6 +197,12 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
         partes3.append(f"Operações de menos para concluir algo (mínimo {min_trades}).")
     elif pf3 < G3_MIN_PF or ret <= 0:
         partes3.append(f"Precisava lucrar com pelo menos {_num(G3_MIN_PF, 2)} para cada 1 perdido; fez {_num(pf3, 2)}.")
+    cdi3 = report.get("gate3_cdi_return_pct")  # ausente nas rodadas anteriores a esta exigência
+    if cdi3 is not None:
+        if ret <= float(cdi3):
+            partes3.append(f"Não venceu o CDI do período ({_pct(float(cdi3))}).")
+        if bh is not None and ret <= float(bh):
+            partes3.append("Rendeu menos que só segurar o ativo, com mais trabalho e custo.")
     t3 = " ".join(partes3)
 
     # Gate 4

@@ -32,7 +32,7 @@ from quant_lab.decision_gate import check_signal, guard_action, review_trade, ro
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario as _glossario
 from quant_lab.freqtrade_bridge import FreqtradeReadOnlyBridge
-from quant_lab.gates import optimize_on_slice, run_four_gates
+from quant_lab.gates import exigir_mercado_em_reais, optimize_on_slice, run_four_gates
 from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
 from quant_lab.strategies import STRATEGIES, get_strategy
 
@@ -50,6 +50,7 @@ def _load_ohlc(
         return f"DEMO({symbol})", df_to_ohlc(df)
     if market not in ("brasil_cdi", "spot_brl", "spot", "futures"):
         raise ValueError("market deve ser 'brasil_cdi', 'spot_brl', 'spot' ou 'futures'.")
+    exigir_mercado_em_reais(symbol, market)
     api_market = "spot" if market in ("brasil_cdi", "spot", "spot_brl") else "futures"
     df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=api_market)  # type: ignore[arg-type]
     label = symbol.upper() if api_market == "futures" else f"{symbol.upper()}-SPOT"

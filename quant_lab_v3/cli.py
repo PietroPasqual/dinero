@@ -23,7 +23,7 @@ from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import audit_market_quality, fetch_binance_klines, fetch_binance_registry, generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
-from quant_lab.gates import run_four_gates
+from quant_lab.gates import exigir_mercado_em_reais, run_four_gates
 from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
 from quant_lab.pine_export import render_pine_script, save_pine_script
 from quant_lab.risk_wall import TradeProposal, evaluate_proposal
@@ -124,7 +124,7 @@ def main() -> None:
     parser.add_argument("--custo-cambio-pct", type=float, default=0.0,
                         help="Custo percentual em cada conversão no estudo histórico 'cambio' (ex.: 1 para 1%%)")
     parser.add_argument("--cdi-anual", type=float, default=None,
-                        help="Taxa anual do CDI/Selic para remunerar caixa ocioso no modo brasil_cdi (ex.: 14.1)")
+                        help="Taxa anual do CDI/Selic para remunerar o caixa ocioso (ex.: 14.1). O Gate 3 em BRL sempre exige vencer o CDI")
     parser.add_argument("--sem-isencao-35k", action="store_true",
                         help="Desativa isenção mensal de R$ 35 mil para cripto no estudo 'brasil' (aplica 15%% IR)")
     parser.add_argument("--strategy", default="donchian_long_only_spot", help="Nome da estratégia")
@@ -259,6 +259,8 @@ def _executar(args: argparse.Namespace) -> None:
     api_market = "spot" if is_spot else "futures"
     default_quote = "BRL" if args.market in ("brasil_cdi", "b3_avista", "spot_brl") else "USDT"
     symbol = (args.symbol or f"BTC{default_quote}").upper()
+    if args.command in ("gates", "batch", "backtest") and not args.demo:
+        exigir_mercado_em_reais(symbol, args.market)
 
     if args.command == "vol-forecast":
         res = run_vol_forecast_validation()
@@ -488,6 +490,7 @@ def _executar(args: argparse.Namespace) -> None:
     else:
         if args.market == "b3_avista":
             b3_sym = (args.symbol or "BOVA11").upper()
+            args.interval = "1d"  # a fonte da B3 só tem candles diários
             df = fetch_b3_klines(ticker=b3_sym, days=args.days)
             source_label = f"{b3_sym}-B3"
         else:
@@ -576,7 +579,7 @@ def _executar(args: argparse.Namespace) -> None:
         "",
         f"- **Dados:** `{qa['total_bars']}` barras fechadas · Gaps: `{qa['gap_count']}` · Vol P10: `{cfg.currency} {qa['p10_quote_vol']:,.0f}`/barra · Spread est.: `{qa['est_spread_pct']:.3f}%` · Slippage modelado: `{cfg.slippage_rate*100:.3f}%` · Embargo WF: `{args.embargo_bars}` barras",
         "",
-        "| Estratégia | Gate 1 (PF / Platô) | Gate 2 (`p`) | Gate 3 OOS (PF · Ret vs B&H · Trades) | Gate 4 (`p` vs Bonf.) | Veredito |",
+        "| Estratégia | Gate 1 (PF / Platô) | Gate 2 (`p`) | Gate 3 OOS (PF · Ret vs B&H vs CDI · Trades) | Gate 4 (`p` vs Bonf.) | Veredito |",
         "|---|---|---|---|---|---|",
     ]
 
@@ -607,11 +610,12 @@ def _executar(args: argparse.Namespace) -> None:
             print(json.dumps(summary, indent=2, ensure_ascii=False))
 
         wf_m = report.gate3_wf_metrics
+        cdi_c = f" vs `{report.gate3_cdi_return_pct:+.1f}%`" if report.gate3_cdi_return_pct is not None else ""
         g1_c = f"{'✅' if report.gate1_passed else '❌'} `{report.gate1_in_sample_pf:.2f}` (`{report.gate1_plateau_ratio_pct:.0f}%`)"
         g2_c = f"{'✅' if report.gate2_passed else '❌'} `{report.gate2_p_value:.4f}`"
         g3_c = (
             f"{'✅' if report.gate3_passed else '❌'} PF `{report.gate3_wf_pf:.2f}` · "
-            f"`{wf_m['total_return_pct']:+.1f}%` vs `{wf_m['buy_and_hold_return_pct']:+.1f}%` · `{wf_m['closed_trades']}` tr"
+            f"`{wf_m['total_return_pct']:+.1f}%` vs `{wf_m['buy_and_hold_return_pct']:+.1f}%`{cdi_c} · `{wf_m['closed_trades']}` tr"
         )
         g4_c = f"{'✅' if entry['bonferroni_wf_passed'] else '❌'} `{report.gate4_wf_p_value:.4f}` (`<{entry['bonferroni_wf_alpha']:.4f}`)"
         ver_c = "🟢 APROVADA (PAPER)" if (report.overall_passed and entry["bonferroni_wf_passed"]) else "🔴 REJEITADA"

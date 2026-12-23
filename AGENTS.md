@@ -23,7 +23,7 @@ Descobrir, testar, auditar e **rejeitar** estratégias fracas. Nunca enviar orde
 ## STATISTICAL BAR (INEGOCIÁVEL)
 - Gate 1: Platô estável no in-sample (`PF >= 1.15` e `>= 40%` do grid lucrativo).
 - Gate 2: Permutação OHLC in-sample (`>= 1000` permutações em dados reais, `p < 0.01`).
-- Gate 3: Walk-Forward positivo fora da amostra, `>= 30` trades fechados, comparado contra **Buy & Hold** em BRL.
+- Gate 3: Walk-Forward positivo fora da amostra, `>= 30` trades fechados, retorno acima do **CDI** e do **Buy & Hold** em BRL no mesmo trecho.
 - Gate 4: Permutação OHLC no Walk-Forward (`>= 150` permutações, `p < 0.05` e abaixo do limiar de Bonferroni).
 - Zero look-ahead: sinais só usam dados fechados anteriores à barra negociada (`test_zero_lookahead_bias_all_strategies` deve passar).
 

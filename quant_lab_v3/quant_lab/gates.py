@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import os
 
 import numpy as np
 
-from .engine import BacktestConfig, fast_profit_factor, run_backtest_from_positions
+from .engine import (
+    CDI_ANUAL_PADRAO_PCT,
+    BacktestConfig,
+    fast_profit_factor,
+    resolve_cash_log_returns,
+    run_backtest_from_positions,
+)
 from .strategies import StrategySpec, get_strategy
 
 
@@ -19,6 +25,12 @@ G1_PLATEAU_PF = 1.05      # Gate 1: PF a partir do qual uma combinação conta c
 G2_ALPHA = 0.01           # Gate 2: p-value máximo da permutação dentro da amostra
 G3_MIN_PF = 1.05          # Gate 3: profit factor mínimo fora da amostra
 G4_ALPHA = 0.05           # Gate 4: p-value máximo da permutação fora da amostra
+
+
+def exigir_mercado_em_reais(symbol: str, market: str) -> None:
+    """Par cotado em BRL testado como mercado em dólar escaparia da exigência de vencer o CDI no Gate 3."""
+    if symbol.upper().endswith("BRL") and market in ("spot", "futures"):
+        raise ValueError(f"{symbol.upper()} é cotado em reais: use --market spot_brl ou brasil_cdi.")
 
 
 def slice_ohlc(ohlc: dict[str, np.ndarray], start: int, end: int | None = None) -> dict[str, np.ndarray]:
@@ -282,6 +294,7 @@ class FourGateReport:
     gate3_first_half_return_pct: float = 0.0
     gate3_second_half_return_pct: float = 0.0
     gate3_edge_decay_warning: bool = False
+    gate3_cdi_return_pct: float | None = None  # CDI exigido no trecho OOS (só em BRL)
 
     def to_dict(self, compact: bool = False) -> dict:
         d = asdict(self)
@@ -310,8 +323,9 @@ def run_four_gates(
 ) -> FourGateReport:
     """Executa os 4 Gates em ordem usando permutação OHLC completa (com paralelismo determinístico opcional).
 
-    Quando há caixa remunerado (config.cash_yield_annual_pct > 0 ou cash_rate_per_bar), a avaliação
-    exige excesso de retorno positivo sobre o CDI/Selic no Gate 3 e Profit Factor em excesso ao CDI.
+    Em BRL, o Gate 3 exige vencer o CDI e o Buy & Hold no mesmo trecho fora da amostra, mesmo quando o
+    caixa da simulação não é remunerado (spot_brl). Quando há caixa remunerado
+    (config.cash_yield_annual_pct > 0 ou cash_rate_per_bar), o Profit Factor também é em excesso ao CDI.
     """
     n = len(ohlc["close"])
     train_bars = int(n * train_ratio)
@@ -392,7 +406,18 @@ def run_four_gates(
     first_h, second_h, edge_decay = detect_oos_decay(eq_curve)
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades
     hurdle_ok = (wf_metrics.excess_return_vs_cdi_pct > 0) if has_cdi_hurdle else (wf_metrics.total_return_pct > 0)
-    gate3_passed = wf_pf >= G3_MIN_PF and hurdle_ok and gate3_enough_trades
+    cdi_oos_pct = None
+    vence_cdi = vence_bh = True
+    if config.currency == "BRL":
+        cdi_oos_pct = wf_metrics.cdi_benchmark_return_pct
+        if cash_rate_per_bar is None:  # a taxa informada nunca baixa a régua do CDI de referência
+            taxa = max(config.cash_yield_annual_pct, CDI_ANUAL_PADRAO_PCT)
+            cfg_cdi = replace(config, cash_yield_annual_pct=taxa)
+            cdi_log = resolve_cash_log_returns(n - oos_start - 1, cfg_cdi)
+            cdi_oos_pct = round((float(np.exp(np.sum(cdi_log))) - 1.0) * 100.0, 2)
+        vence_cdi = wf_metrics.total_return_pct > cdi_oos_pct
+        vence_bh = wf_metrics.total_return_pct > wf_metrics.buy_and_hold_return_pct
+    gate3_passed = wf_pf >= G3_MIN_PF and hurdle_ok and vence_cdi and vence_bh and gate3_enough_trades
 
     beats_wf = sum(1 for s in raw_wf_scores if s >= wf_pf)
     wf_perm_scores = [round(s, 4) for s in raw_wf_scores]
@@ -412,10 +437,14 @@ def run_four_gates(
             f"mínimo {min_oos_trades} para o resultado ser estatisticamente legível)."
         )
     elif not gate3_passed:
-        if has_cdi_hurdle:
-            verdict = "REJEITADA NO GATE 3 (não superou o CDI/Selic fora da amostra após custos)."
-        else:
+        if not hurdle_ok and not has_cdi_hurdle:
             verdict = "REJEITADA NO GATE 3 (não sustentou retorno positivo fora da amostra)."
+        elif not hurdle_ok or not vence_cdi:
+            verdict = "REJEITADA NO GATE 3 (não superou o CDI/Selic fora da amostra após custos)."
+        elif not vence_bh:
+            verdict = "REJEITADA NO GATE 3 (rendeu menos que só segurar o ativo fora da amostra)."
+        else:
+            verdict = "REJEITADA NO GATE 3 (ganhos pequenos demais perto das perdas fora da amostra)."
     else:
         verdict = "REJEITADA NO GATE 4 (walk-forward não superou permutações aleatórias)."
 
@@ -447,4 +476,5 @@ def run_four_gates(
         gate3_first_half_return_pct=first_h,
         gate3_second_half_return_pct=second_h,
         gate3_edge_decay_warning=edge_decay,
+        gate3_cdi_return_pct=cdi_oos_pct,
     )

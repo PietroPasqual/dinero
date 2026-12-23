@@ -98,6 +98,8 @@ def _extract_gates_summary(
                 "g3_pf": round(float(rep.get("gate3_wf_pf", 0.0)), 3),
                 "g3_ret": round(float(wf.get("total_return_pct", 0.0)), 2),
                 "g3_trades": int(wf.get("closed_trades", 0)),
+                "g3_cdi": rep.get("gate3_cdi_return_pct"),
+                "g3_bh": wf.get("buy_and_hold_return_pct"),
                 "g4_ok": bool(rep.get("gate4_passed")),
                 "g4_p": round(float(rep.get("gate4_wf_p_value", 1.0)), 4),
                 "overall": bool(rep.get("overall_passed")),
