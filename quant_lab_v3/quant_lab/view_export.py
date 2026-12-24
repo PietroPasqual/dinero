@@ -108,6 +108,12 @@ def _extract_gates_summary(
     return summary
 
 
+def _piores_quedas() -> dict[str, dict]:
+    """Maior queda em reais desde 1994, por ativo, medida por `validacao/medir_quedas.py`."""
+    arquivo = Path(__file__).resolve().parent.parent / "validacao" / "quedas_historicas.json"
+    return json.loads(arquivo.read_text(encoding="utf-8"))
+
+
 def _compute_provenance(pasta_validacao: Path | None = None) -> dict:
     pasta = pasta_validacao or (Path(__file__).resolve().parent.parent / "validacao")
     hashes: dict[str, str] = {}
@@ -154,6 +160,7 @@ def _build_dinero_view_html(
             "c": [round(float(x), 4) for x in df["usdt_close"].tolist()],
         },
         "gatesByKey": _extract_gates_summary(),
+        "quedas": _piores_quedas(),
         "dataSourceMode": source_mode,
         "provenance": _compute_provenance(),
     }

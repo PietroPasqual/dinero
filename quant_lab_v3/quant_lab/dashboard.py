@@ -99,7 +99,8 @@ def build_dashboard(
         badge_cls = "badge-pass" if ok else "badge-fail"
         badge_txt = "APROVADA (PAPER)" if ok else "REJEITADA"
         wf_m = rep.get("gate3_wf_metrics", {})
-        exp_s = explain_gates(rep, exp.get("bonferroni_wf_alpha"), exp.get("tests_on_this_symbol"), demo=is_demo)
+        exp_s = explain_gates(rep, exp.get("bonferroni_wf_alpha"), exp.get("tests_on_this_symbol"), demo=is_demo,
+                              planejados=(exp.get("contexto") or {}).get("testes_planejados", 1))
         if is_demo:
             badge_txt = "DEMONSTRAÇÃO"
         gate_lines = "".join(

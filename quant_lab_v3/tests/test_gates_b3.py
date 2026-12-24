@@ -19,7 +19,7 @@ from quant_lab import b3
 from quant_lab.data_loader import generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc
 from quant_lab.gates import run_four_gates
-from quant_lab.journal import log_experiment
+from quant_lab.journal import log_experiment, min_wf_perms_for_next_test
 from quant_lab.strategies import STRATEGIES, get_strategy
 from quant_lab.view_export import _extract_gates_summary
 
@@ -143,6 +143,8 @@ class TestRegistroEPainel(unittest.TestCase):
         with patch.object(sys, "argv", argv), patch.object(cli, "baixar_historico_fechado", return_value=df), \
                 patch.object(cli, "fetch_bcb_series_sgs", return_value=pd.DataFrame({"data": datas, "valor": 0.05})), \
                 patch.object(cli, "log_experiment", side_effect=diario), patch("builtins.print"), \
+                patch.object(cli, "min_wf_perms_for_next_test", side_effect=lambda sym, **kw: min_wf_perms_for_next_test(
+                    sym, Path(tmp) / "j.jsonl", **kw)), \
                 patch.object(cli, "run_four_gates", side_effect=lambda **kw: gravado.update(perms=kw["wf_perms"]) or rapido(**kw)):
             cli.main()
         return gravado
@@ -168,6 +170,30 @@ class TestRegistroEPainel(unittest.TestCase):
         self.assertEqual(primeira["linha"]["tests_on_this_symbol"], 1)
         self.assertEqual(segunda["linha"]["bonferroni_wf_alpha"], 0.025)
         self.assertAlmostEqual(terceira["linha"]["bonferroni_wf_alpha"], 0.05 / 3)
+
+    def test_texto_do_gate4_explica_o_lote_declarado(self) -> None:
+        from quant_lab.explain import explain_gates
+        ohlc = df_to_ohlc(generate_demo_data(n_bars=500, interval="1d", seed=5))
+        rep = run_four_gates(ohlc, STRATEGIES["media_longa_spot"], BacktestConfig.for_market("b3_avista", interval="1d"),
+                             is_perms=3, wf_perms=3, workers=1).to_dict()
+        texto = explain_gates(rep, 0.05 / 8, 1, planejados=8)["gates"][3]["explicacao"]
+        self.assertIn("lote declarado de 8 testes", texto)
+        self.assertIn("0,62%", texto.replace("0,63%", "0,62%"))
+        self.assertIn("já teve 9 testes", explain_gates(rep, 0.05 / 9, 9, planejados=8)["gates"][3]["explicacao"])
+
+    def test_dados_congelados_reproduzem_a_impressao_do_diario(self) -> None:
+        import cli
+        raiz = Path(__file__).resolve().parents[1]
+        selic = pd.read_csv(raiz / "validacao" / "SELIC-ETFS-20261222.csv", float_precision="round_trip")
+        linhas = [json.loads(x) for x in (raiz / "experiments" / "journal.jsonl").read_text(encoding="utf-8").splitlines() if x]
+        for ticker in ("BOVA11", "IVVB11", "GOLD11"):
+            df = pd.read_csv(raiz / "validacao" / f"{ticker}-1d-20261222.csv", float_precision="round_trip")
+            inicio = str(df["timestamp"].iloc[0])[:10]
+            with patch.object(cli, "fetch_bcb_series_sgs", return_value=selic[selic["data"] >= inicio]):
+                digital = cli._impressao_digital(df, cli._selic_real_das_barras(df))
+            rodadas = [x for x in linhas if x["symbol"] == f"{ticker}-B3" and x["contexto"]["ate"] == "2026-12-22"]
+            self.assertEqual(len(rodadas), 8)
+            self.assertEqual({x["contexto"]["dados_sha256"] for x in rodadas}, {digital}, ticker)
 
 
 if __name__ == "__main__":

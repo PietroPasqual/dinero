@@ -1106,7 +1106,7 @@ body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-t
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
 body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
-body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut { background:#174a78; color:#fff; border-color:#174a78; }
+body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut, body.light-theme #perfilForm .btn { background:#174a78; color:#fff; border-color:#174a78; }
 body.light-theme .disclaimer b { color:inherit; }
 body.light-theme .section-title { color:#475569; }
 body.light-theme .cmp-row.active-row { background:#e1edff; color:#17253a; }
@@ -1136,13 +1136,19 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
 .mkt-chip { width:100%; text-align:left; font:inherit; cursor:pointer; }
 .mkt-chip:focus-visible, .help-dashboard:focus-visible { outline:3px solid #82b5ff; outline-offset:2px; }
 .help-dashboard { margin:0 12px 10px; min-height:44px; }
-#infoDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
-#infoDialog::backdrop { background:rgba(0,0,0,.7); }
+#infoDialog, #perfilDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
+#infoDialog::backdrop, #perfilDialog::backdrop { background:rgba(0,0,0,.7); }
 .info-dialog-content { padding:22px; line-height:1.6; }
 .info-dialog-content h2 { margin:0 0 12px; font-size:20px; }
 .info-dialog-content p { margin:0 0 14px; }
 .info-dialog-content .btn { min-height:44px; }
-body.light-theme #infoDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
+#perfilForm { display:grid; gap:12px; margin-bottom:14px; }
+#perfilForm label { display:grid; gap:4px; font-size:14px; }
+#perfilForm .field-in { min-height:44px; font-size:16px; }
+#perfilResultado table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:12px; }
+#perfilResultado th, #perfilResultado td { padding:8px 4px; border-bottom:1px solid rgba(130,150,180,.35); text-align:right; }
+#perfilResultado th:first-child, #perfilResultado td:first-child { text-align:left; }
+body.light-theme #infoDialog, body.light-theme #perfilDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
 body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus-visible, body.light-theme #closeInfoBtn:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
 .mkt-chip > span:first-child, .mkt-chip .mkt-name, .mkt-chip .mkt-val { display:block; }
 
@@ -1242,6 +1248,7 @@ body.light-theme #dataFreshness { color:#475569; }
       </div>
 
       <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
+      <button id="perfilBtn" type="button" class="btn help-dashboard">Quanto posso arriscar?</button>
       <div class="hud" id="hudBar">
         <div class="hud-item"><span>Data</span><strong id="hudDate">—</strong></div>
         <div class="hud-item"><span>O</span><strong id="hudO">—</strong></div>
@@ -1554,6 +1561,28 @@ body.light-theme #dataFreshness { color:#475569; }
     <h2 id="infoTitle"></h2>
     <div id="infoBody"></div>
     <button id="closeInfoBtn" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
+<dialog id="perfilDialog" aria-labelledby="perfilTitulo">
+  <div class="info-dialog-content">
+    <h2 id="perfilTitulo">Quanto posso arriscar?</h2>
+    <p>Responda para ver um limite para o seu dinheiro. Nada é salvo nem enviado.</p>
+    <form id="perfilForm">
+      <label>Quanto dinheiro você tem guardado, fora a reserva? (R$)
+        <input id="perfilValor" class="field-in" type="number" inputmode="decimal" min="0" step="any" value="10000" required></label>
+      <label>Tem dívida cara, como cartão ou cheque especial?
+        <select id="perfilDivida" class="field-in" required><option value="">Escolha</option><option value="nao">Não</option><option value="sim">Sim</option></select></label>
+      <label>Sua reserva de emergência paga quantos meses de gastos?
+        <select id="perfilReserva" class="field-in" required><option value="">Escolha</option><option value="0">Menos de 6 meses</option><option value="6">6 meses ou mais</option></select></label>
+      <label>Quando vai precisar desse dinheiro?
+        <select id="perfilPrazo" class="field-in" required><option value="">Escolha</option><option value="1">Em menos de 2 anos</option><option value="3">Entre 2 e 5 anos</option><option value="6">Depois de 5 anos</option></select></label>
+      <label>Quanto aceitaria ver esse dinheiro cair, no pior momento, sem vender? (%)
+        <input id="perfilPerda" class="field-in" type="number" inputmode="decimal" min="0" max="100" step="any" value="10" required></label>
+      <button class="btn active" type="submit">Calcular limite</button>
+    </form>
+    <div id="perfilResultado" aria-live="polite"></div>
+    <p>É uma conta de limite, não é recomendação de investimento. Quedas futuras podem ser maiores que as do passado, e perder tudo em um ativo é possível. Um consultor registrado na CVM pode avaliar o seu caso.</p>
+    <button id="perfilFechar" class="btn" type="button">Fechar</button>
   </div>
 </dialog>
 <div id="cmdModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
@@ -3286,6 +3315,76 @@ function selectAssetQuick(sym) {
 
 document.getElementById('chipBtc').addEventListener('click', () => selectAssetQuick('BTCBRL'));
 document.getElementById('chipUsdt').addEventListener('click', () => selectAssetQuick('USDTBRL'));
+// Maior parte do dinheiro que pode ficar em um ativo de risco para que a pior queda registrada caiba na perda aceita.
+// Dívida cara, reserva incompleta ou prazo curto zeram o limite; prazo médio usa metade.
+// Nunca passa de 50%: o risco de um único ativo não aparece todo no passado (emissor, regra, crise nova).
+function limiteRisco({ dividaCara, reservaMeses, prazoAnos, perdaMaxPct, quedaPct }) {
+  if (dividaCara !== false) return { pct: 0, motivo: 'divida' };
+  if (!(reservaMeses >= 6)) return { pct: 0, motivo: 'reserva' };
+  if (!(prazoAnos >= 2)) return { pct: 0, motivo: 'prazo' };
+  const queda = Math.abs(quedaPct);
+  if (!(perdaMaxPct > 0) || !(queda > 0)) return { pct: 0, motivo: null };
+  const pct = Math.min(50, perdaMaxPct / queda * 100) * (prazoAnos < 5 ? 0.5 : 1);
+  return { pct: Math.floor(pct + 1e-9), motivo: null };
+}
+
+// Maior queda conhecida: a histórica (desde 1994, em reais) ou a do gráfico, se for pior. Sem histórico longo, null.
+function piorQueda(asset) {
+  const hist = (EMBEDDED_DATA.quedas || {})[asset];
+  if (!hist) return null;
+  const extra = (EMBEDDED_DATA.extraAssets || {})[asset];
+  const c = extra ? extra.ohlc.c : EMBEDDED_DATA[asset].c, datas = extra ? extra.dates : EMBEDDED_DATA.dates;
+  let pico = 0, pior = hist;
+  c.forEach((p, i) => {
+    if (p > c[pico]) pico = i;
+    const pct = (p / c[pico] - 1) * 100;
+    if (pct < pior.pct) pior = { pct, pico: datas[pico], vale: datas[i], base: asset };
+  });
+  return pior;
+}
+
+const PERFIL_MOTIVOS = {
+  divida: '<strong>Limite: 0%.</strong> Uma dívida cara costuma cobrar mais juros do que um investimento rende. Quitá-la vem antes.',
+  reserva: '<strong>Limite: 0%.</strong> Sem reserva de 6 meses, um imprevisto pode obrigar você a vender na baixa. A reserva vem antes, em algo seguro e fácil de resgatar.',
+  prazo: '<strong>Limite: 0%.</strong> Em menos de 2 anos pode não dar tempo de recuperar uma queda.',
+};
+
+function mostrarPerfil() {
+  const num = id => parseFloat(document.getElementById(id).value);
+  const valor = num('perfilValor'), perdaMaxPct = num('perfilPerda'), prazoAnos = num('perfilPrazo');
+  const base = {
+    dividaCara: document.getElementById('perfilDivida').value === 'sim',
+    reservaMeses: num('perfilReserva'), prazoAnos, perdaMaxPct,
+  };
+  const saida = document.getElementById('perfilResultado');
+  const { motivo } = limiteRisco({ ...base, quedaPct: -100 });
+  if (motivo) { saida.innerHTML = `<p>${PERFIL_MOTIVOS[motivo]}</p>`; return; }
+  const ativos = ['BTCBRL', 'USDTBRL', ...Object.keys(EMBEDDED_DATA.extraAssets || {})];
+  const com = ativos.filter(piorQueda), sem = ativos.filter(a => !piorQueda(a));
+  if (!com.length) { saida.innerHTML = '<p>Ainda não há histórico longo nesta página para calcular um limite.</p>'; return; }
+  const linhas = com.map(ativo => {
+    const q = piorQueda(ativo), { pct } = limiteRisco({ ...base, quedaPct: q.pct });
+    const anos = [...new Set([q.pico.slice(0, 4), q.vale.slice(0, 4)])].join(' a ');
+    return `<tr><td>${ativo}<br><small>${q.base}</small></td><td>${fmtPct(q.pct, 0)}<br><small>${anos}</small></td><td>${pct}%</td><td>${fmtBRL(valor * pct / 100, 0)}</td></tr>`;
+  });
+  const aprovadas = Object.values(EMBEDDED_DATA.gatesByKey || {}).filter(g => g.overall && g.bonferroni_passed).length;
+  saida.innerHTML = `<table><thead><tr><th>Ativo</th><th>Pior queda</th><th>Limite</th><th>Em reais</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+    <p>Cada limite supõe <strong>um único ativo de risco</strong> e o resto em algo seguro. Se dividir entre vários, a soma precisa ser menor. É o máximo, não uma meta, e nunca passa de 50%.${prazoAnos < 5 ? ' Pelo prazo de 2 a 5 anos, a conta usa metade.' : ''}</p>
+    <p>A pior queda é a do índice que o ativo acompanha, em reais, desde 1994 ou desde que há dados.${sem.length ? ` Sem histórico longo: ${sem.join(', ')}.` : ''}</p>
+    <p>${aprovadas ? `${aprovadas} estratégia(s) do painel passaram nos 4 Gates, só para simulação.` : 'Nenhuma estratégia do painel passou nos 4 Gates até agora.'}</p>`;
+}
+
+const perfilDialog = document.getElementById('perfilDialog');
+document.getElementById('perfilBtn').addEventListener('click', () => perfilDialog.showModal());
+document.getElementById('perfilFechar').addEventListener('click', () => perfilDialog.close());
+document.getElementById('perfilForm').addEventListener('submit', e => {
+  e.preventDefault();
+  mostrarPerfil();
+  document.getElementById('perfilResultado').scrollIntoView({ block: 'start' });
+});
+// Mudou uma resposta: o limite antigo não vale mais.
+document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
+
 const infoDialog = document.getElementById('infoDialog');
 const infoText = {
   ptax: {
@@ -3405,7 +3504,7 @@ document.getElementById('searchBtn').addEventListener('click', openCmdModal);
 document.getElementById('closeCmdBtn').addEventListener('click', () => document.getElementById('cmdModal').classList.remove('open'));
 document.getElementById('cmdInput').addEventListener('input', (e) => renderCmdList(e.target.value));
 window.addEventListener('keydown', (e) => {
-  if (infoDialog.open) return;
+  if (infoDialog.open || perfilDialog.open) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openCmdModal();

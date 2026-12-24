@@ -149,7 +149,7 @@ def explain_backtest(metrics: dict, initial_capital: float = 1000.0) -> dict:
 # ── 4 Gates ───────────────────────────────────────────────────────────────────
 
 def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_symbol: int | None = None,
-                  *, demo: bool = False) -> dict:
+                  *, demo: bool = False, planejados: int = 1) -> dict:
     """Explica um relatório dos 4 Gates em português simples, gate por gate."""
     wf = report.get("gate3_wf_metrics", {}) or {}
     m = _moeda(wf.get("currency"))
@@ -209,8 +209,10 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
     t4 = (f"Nesse trecho novo, {_num(p4 * 100, 1)}% dos mercados falsos foram tão bons quanto "
           f"(precisa menos de {_num(G4_ALPHA * 100, 0)}%).")
     bonf_ok = p4 < alpha
-    if tests_on_symbol and tests_on_symbol > 1:
-        t4 += (f" Como este ativo já teve {tests_on_symbol} testes, a régua sobe para menos de "
+    if max(tests_on_symbol or 1, planejados) > 1:
+        motivo = (f"este teste faz parte de um lote declarado de {planejados} testes"
+                  if planejados >= (tests_on_symbol or 1) else f"este ativo já teve {tests_on_symbol} testes")
+        t4 += (f" Como {motivo}, a régua sobe para menos de "
                f"{_num(alpha * 100, 2)}%: " + ("passou também." if bonf_ok else "não passou."))
 
     gates = [

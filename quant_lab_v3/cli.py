@@ -662,7 +662,8 @@ def _executar(args: argparse.Namespace) -> None:
         summary = report.to_dict(compact=True)
         summary["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
         summary["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]
-        exp_g = explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"], demo=args.demo)
+        exp_g = explain_gates(summary, entry["bonferroni_wf_alpha"], entry["tests_on_this_symbol"], demo=args.demo,
+                              planejados=args.testes_planejados)
         _print_explicacao(exp_g)
         if args.detalhes:
             print(json.dumps(summary, indent=2, ensure_ascii=False))
