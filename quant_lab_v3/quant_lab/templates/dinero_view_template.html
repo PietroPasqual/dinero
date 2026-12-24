@@ -1135,9 +1135,10 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
 
 .mkt-chip { width:100%; text-align:left; font:inherit; cursor:pointer; }
 .mkt-chip:focus-visible, .help-dashboard:focus-visible { outline:3px solid #82b5ff; outline-offset:2px; }
-.help-dashboard { margin:0 12px 10px; min-height:44px; }
-#infoDialog, #perfilDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
-#infoDialog::backdrop, #perfilDialog::backdrop { background:rgba(0,0,0,.7); }
+.help-row { display:flex; flex-wrap:wrap; gap:8px; margin:0 12px 10px; }
+.help-dashboard { flex:1 1 150px; min-height:44px; }
+#infoDialog, #perfilDialog, #longoDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
+#infoDialog::backdrop, #perfilDialog::backdrop, #longoDialog::backdrop { background:rgba(0,0,0,.7); }
 .info-dialog-content { padding:22px; line-height:1.6; }
 .info-dialog-content h2 { margin:0 0 12px; font-size:20px; }
 .info-dialog-content p { margin:0 0 14px; }
@@ -1145,10 +1146,11 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
 #perfilForm { display:grid; gap:12px; margin-bottom:14px; }
 #perfilForm label { display:grid; gap:4px; font-size:14px; }
 #perfilForm .field-in { min-height:44px; font-size:16px; }
-#perfilResultado table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:12px; }
-#perfilResultado th, #perfilResultado td { padding:8px 4px; border-bottom:1px solid rgba(130,150,180,.35); text-align:right; }
-#perfilResultado th:first-child, #perfilResultado td:first-child { text-align:left; }
-body.light-theme #infoDialog, body.light-theme #perfilDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
+#longoResultado h3 { margin:0 0 6px; font-size:15px; }
+#perfilResultado table, #longoResultado table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:12px; }
+#perfilResultado th, #perfilResultado td, #longoResultado th, #longoResultado td { padding:8px 4px; border-bottom:1px solid rgba(130,150,180,.35); text-align:right; }
+#perfilResultado th:first-child, #perfilResultado td:first-child, #longoResultado th:first-child, #longoResultado td:first-child { text-align:left; }
+body.light-theme #infoDialog, body.light-theme #perfilDialog, body.light-theme #longoDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
 body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus-visible, body.light-theme #closeInfoBtn:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
 .mkt-chip > span:first-child, .mkt-chip .mkt-name, .mkt-chip .mkt-val { display:block; }
 
@@ -1247,8 +1249,11 @@ body.light-theme #dataFreshness { color:#475569; }
         <span id="verdictMsg">Carregando resumo em português simples...</span>
       </div>
 
-      <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
-      <button id="perfilBtn" type="button" class="btn help-dashboard">Quanto posso arriscar?</button>
+      <div class="help-row">
+        <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
+        <button id="perfilBtn" type="button" class="btn help-dashboard">Quanto posso arriscar?</button>
+        <button id="longoBtn" type="button" class="btn help-dashboard">E no longo prazo?</button>
+      </div>
       <div class="hud" id="hudBar">
         <div class="hud-item"><span>Data</span><strong id="hudDate">—</strong></div>
         <div class="hud-item"><span>O</span><strong id="hudO">—</strong></div>
@@ -1380,6 +1385,10 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-label">CDI Líquido de IR</div>
             <div class="kpi-val cdi-c" id="kpiLiqCdi">—</div>
             <div class="kpi-sub" id="kpiLiqBh">—</div>
+          </div>
+          <div class="kpi" style="grid-column:1/-1;">
+            <div class="kpi-label">Vale a pena entrar e sair?<span class="tip" title="Compara a estratégia com uma carteira parada, que mantém o tempo todo a mesma média investida. Se a parada vai igual ou melhor, escolher a hora não ajudou. A média só é conhecida no fim, e a conta não inclui o custo de reajustar a parada.">?</span></div>
+            <div class="kpi-sub" id="kpiParada">—</div>
           </div>
         </div>
         <button id="irHelpBtn" class="mini-btn" type="button" style="margin-top:8px;">Como o IR é estimado?</button>
@@ -1585,6 +1594,17 @@ body.light-theme #dataFreshness { color:#475569; }
     <button id="perfilFechar" class="btn" type="button">Fechar</button>
   </div>
 </dialog>
+<dialog id="longoDialog" aria-labelledby="longoTitulo">
+  <div class="info-dialog-content">
+    <h2 id="longoTitulo" tabindex="-1" autofocus style="outline:none;">E no longo prazo?</h2>
+    <p>Carteiras simples e paradas, ajustadas uma vez por ano, contra deixar tudo no CDI. Ações dos EUA e ouro estão em reais.</p>
+    <div id="longoResultado"></div>
+    <p>“Venceu o CDI em 5 anos” é a parte dos períodos de 5 anos em que a carteira rendeu mais. Esses períodos se sobrepõem, então valem como poucas provas, não como centenas.</p>
+    <p>A conta desconta um custo aproximado dos ETFs, mas não o imposto. A pior queda usa o fim de cada mês; no dia a dia foi maior.</p>
+    <p>É estudo do passado, não é recomendação de investimento. As carteiras foram escolhidas por nós, já conhecendo a história, e o futuro pode ser diferente.</p>
+    <button id="longoFechar" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
 <div id="cmdModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
   <div class="modal-card">
     <div class="modal-head">
@@ -1707,15 +1727,17 @@ function barrasPorAno(dates) {
 function selicPorData(dates) {
   const diaria = new Map(EMBEDDED_DATA.dates.map((d, i) => [d, EMBEDDED_DATA.selic[i]]));
   const primeira = EMBEDDED_DATA.dates[0], ultima = EMBEDDED_DATA.dates[EMBEDDED_DATA.dates.length - 1];
-  const cdiDia = Math.pow(1.141, 1 / 365) - 1, DIA = 86400000;
+  // Fora da série, usa a taxa oficial mais próxima, espalhada pelos dias corridos.
+  const uteis = EMBEDDED_DATA.selic.filter(x => x > 0), DIA = 86400000;
+  const [antes, depois] = [uteis[0] || 0, uteis[uteis.length - 1] || 0].map(x => Math.pow(1 + x, 252 / 365) - 1);
   const ms = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(s) : NaN;
   return dates.map((d, i) => {
     const fim = ms(d), ini = i ? ms(dates[i - 1]) : fim - DIA;
-    if (!Number.isFinite(fim) || !Number.isFinite(ini)) return cdiDia;
+    if (!Number.isFinite(fim) || !Number.isFinite(ini)) return depois;
     let fator = 1;
     for (let t = ini + DIA; t <= fim; t += DIA) {
       const k = new Date(t).toISOString().slice(0, 10);
-      fator *= 1 + (k >= primeira && k <= ultima ? (diaria.get(k) || 0) : cdiDia);
+      fator *= 1 + (k < primeira ? antes : k > ultima ? depois : diaria.get(k) || 0);
     }
     return fator - 1;
   });
@@ -1750,10 +1772,10 @@ function tituloAtivo(asset) {
 function statusGates(g) {
   if (!g) return { mesmoGrafico: false, aprovada: false, texto: 'sem rodada nos 4 Gates' };
   if (g.interval && g.interval !== '1d') {
-    const r = g.overall ? 'aprovada' : 'reprovada';
+    const r = g.overall ? 'aprovada' : 'não provada';
     return { mesmoGrafico: false, aprovada: false, texto: `sem teste diário nos 4 Gates; ${r} em candles de ${g.interval} (não operar real)` };
   }
-  return { mesmoGrafico: true, aprovada: !!g.overall, texto: g.overall ? 'aprovada nos 4 Gates' : 'reprovada nos 4 Gates (não operar real)' };
+  return { mesmoGrafico: true, aprovada: !!g.overall, texto: g.overall ? 'aprovada nos 4 Gates' : 'não provada: reprovou nos 4 Gates (não operar real)' };
 }
 
 function runStrategyWeights(name, ohlc, maxW, barrasAno = 365) {
@@ -2099,6 +2121,43 @@ function simularLiquido({ datas, selic, precos, pesos, regra, capital, fee }) {
   return conta;
 }
 
+// Carteira parada: mantém o tempo todo o mesmo peso no ativo e o resto no caixa.
+function carteiraParada(precos, caixa, peso, fee) {
+  let eq = 1, pico = 1, maxDd = 0;
+  for (let i = 1; i < precos.length; i++) {
+    const r = peso * (precos[i] / precos[i - 1] - 1) + (1 - peso) * caixa[i] - (i === 1 ? peso * fee : 0);
+    eq *= Math.max(1 + r, 1e-6);
+    pico = Math.max(pico, eq);
+    maxDd = Math.min(maxDd, (eq / pico - 1) * 100);
+  }
+  return { retPct: (eq - 1) * 100, maxDd };
+}
+
+function fraseParada(regra, parada, expPct, cdiPct) {
+  if (expPct < 0.05) return 'A estratégia ficou só no caixa neste período.';
+  const lado = d => Math.abs(d) < 0.1 ? 0 : Math.sign(d);
+  const ret = lado(regra.retPct - parada.retPct), queda = lado(parada.maxDd - regra.maxDd);
+  const inicio = `Parada, com ${expPct.toFixed(0)}% investidos: ${fmtPct(parada.retPct, 1)} e pior queda de ${fmtPct(parada.maxDd, 1)}. Estratégia: ${fmtPct(regra.retPct, 1)} e ${fmtPct(regra.maxDd, 1)}. `;
+  const fim = regra.retPct < cdiPct ? ' Ela rendeu menos que o CDI.' : '';
+  if (ret > 0 && queda < 0) return inicio + 'A estratégia venceu a carteira parada nos dois.' + fim;
+  if (ret < 0 && queda > 0) return inicio + 'A estratégia perdeu para a carteira parada nos dois.' + fim;
+  const r = ['rendeu menos', 'rendeu quase o mesmo', 'rendeu mais'][ret + 1];
+  const q = ['caiu menos', 'caiu quase o mesmo', 'caiu mais'][queda + 1];
+  return `${inicio}A estratégia ${r}, ${ret === queda && ret ? 'mas' : 'e'} ${q}.${fim}`;
+}
+
+function tabelaLongoPrazo(d) {
+  if (!d) return '<p>Ainda não há dados longos nesta página.</p>';
+  const ano = p => p.slice(0, 4), n = x => fmtPct(x, 1);
+  const tabela = (titulos, linha) => `<table><thead><tr>${titulos.map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${
+    d.carteiras.map(c => `<tr><td>${c.nome}</td>${linha(c).map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const vezes = x => x == null ? '—' : `${x}%`;
+  return `<h3>De ${ano(d.desde)} a ${ano(d.ate)}</h3>
+    ${tabela(['Carteira', 'Ao ano', 'Pior queda', 'Venceu o CDI em 5 anos'], c => [n(c.anual), c.queda ? fmtPct(c.queda, 0) : '0%', vezes(c.venceu5)])}
+    <h3>O resultado muda com a época (ao ano)</h3>
+    ${tabela(['Carteira', ...d.periodos.map(p => `${ano(p[0])} a ${ano(p[1])}`)], c => c.periodos.map(n))}`;
+}
+
 function recompute() {
   const src = getActiveSeries();
   const { dates, selic, ohlc, decimals } = src;
@@ -2168,6 +2227,9 @@ function recompute() {
   const retLiq = liq(pos, state.useCdi ? selic : zeros, feeRate);
   const cdiLiq = liq(zeros, selic, 0), bhLiq = liq(uns, selic, 0);
 
+  const avgExp = (sumExp / Math.max(n - 1, 1)) * 100;
+  const parada = carteiraParada(ohlc.c, state.useCdi ? selic : zeros, avgExp / 100, feeRate);
+
   computed = {
     dates, selic, ohlc, decimals, pos, eq, cdiEq, bhEq, dd,
     ema20, ema100, sma20, std20, atr14, donHi, donLo,
@@ -2176,7 +2238,7 @@ function recompute() {
       excessCdi: retPct - cdiPct,
       retLiq, cdiLiq, bhLiq,
       pctOfCdi: cdiPct > 0.01 ? (retPct / cdiPct) * 100 : 0,
-      avgExp: (sumExp / Math.max(n - 1, 1)) * 100,
+      avgExp, parada,
       feesPct: totalFees * 100,
       closedTrades,
     },
@@ -2214,14 +2276,14 @@ function renderGatesPanel() {
   }
   const st = statusGates(g);
   vEl.textContent = st.mesmoGrafico
-    ? (st.aprovada ? 'APROVADA NOS 4 GATES' : 'REPROVADA NOS 4 GATES')
+    ? (st.aprovada ? 'APROVADA NOS 4 GATES' : 'NÃO PROVADA NOS 4 GATES')
     : `SEM TESTE DIÁRIO · ABAIXO, TESTE EM ${g.interval}`;
   vEl.style.color = st.aprovada ? '#6ee7b7' : '#fca5a5';
   dEl.textContent = [g.source && g.source.split(' ')[0], g.interval, g.timestamp].filter(Boolean).join(' · ');
   const items = [
     { lbl: `G1 · Treino (PF ${g.g1_pf.toFixed(2)} | Platô ${g.g1_plato.toFixed(0)}%)`, ok: g.g1_ok },
     { lbl: `G2 · Permutação IS (p = ${g.g2_p.toFixed(4)})`, ok: g.g2_ok },
-    { lbl: `G3 · OOS (${g.g3_ret >= 0 ? '+' : ''}${g.g3_ret.toFixed(1)}% | ${g.g3_trades} trades${g.g3_cdi != null ? ` | CDI ${fmtPct(g.g3_cdi, 1)}` : ''}${g.g3_bh != null ? ` | segurar ${fmtPct(g.g3_bh, 1)}` : ''})`, ok: g.g3_ok },
+    { lbl: `G3 · OOS (${g.g3_ret >= 0 ? '+' : ''}${g.g3_ret.toFixed(1)}% | ${g.g3_trades} trades${g.g3_cdi != null ? ` | CDI ${fmtPct(g.g3_cdi, 1)}` : ''}${g.g3_bh != null ? ` | segurar ${fmtPct(g.g3_bh, 1)}` : ''}${g.g3_mix != null ? ` | parada ${fmtPct(g.g3_mix, 1)}` : ''})`, ok: g.g3_ok },
     { lbl: `G4 · Permutação OOS (p = ${g.g4_p.toFixed(4)})`, ok: g.g4_ok },
   ];
   const bonfAlpha = g.bonferroni_alpha != null ? g.bonferroni_alpha.toFixed(5) : '0.05000';
@@ -2235,6 +2297,7 @@ function renderGatesPanel() {
     <div class="port-desc" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.06);">
       <strong>Bonferroni (${nTests} testes no ativo):</strong> régua exigida <code>p &lt; ${bonfAlpha}</code>. Quanto mais testes no mesmo ativo, mais rigoroso o filtro para evitar aprovação por sorte.
     </div>
+    ${!g.overall && g.sharpe_min ? `<div class="port-desc" style="margin-top:6px;"><strong>Não provada não é impossível:</strong> com ${String(g.g3_anos).replace('.', ',')} anos de teste, só uma vantagem muito grande apareceria (Sharpe de uns ${String(g.sharpe_min).replace('.', ',')} acima do CDI).</div>` : ''}
   `;
 }
 
@@ -2257,6 +2320,7 @@ function updateSidebarKPIs() {
   set('kpiSharpe', `Sharpe ${m.sharpeCdi.toFixed(2).replace('.', ',')} · Sortino ${m.sortinoCdi.toFixed(2).replace('.', ',')}`);
   set('kpiBh', fmtPct(m.bhPct), 'kpi-val ' + (m.bhPct >= 0 ? 'pos' : 'neg'));
   set('kpiDd', `DD ${m.maxDd.toFixed(2).replace('.', ',')}% (${m.maxDdDate || '—'})`);
+  set('kpiParada', fraseParada(m, m.parada, m.avgExp, m.cdiPct));
   set('kpiExp', m.avgExp.toFixed(1).replace('.', ',') + '%');
   set('kpiCashTime', (100 - m.avgExp).toFixed(1).replace('.', ',') + '% em caixa');
   const riskPct = Math.max(0, Math.min(100, m.avgExp));
@@ -3384,6 +3448,13 @@ document.getElementById('perfilForm').addEventListener('submit', e => {
 });
 // Mudou uma resposta: o limite antigo não vale mais.
 document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
+
+const longoDialog = document.getElementById('longoDialog');
+document.getElementById('longoBtn').addEventListener('click', () => {
+  document.getElementById('longoResultado').innerHTML = tabelaLongoPrazo(EMBEDDED_DATA.longoPrazo);
+  longoDialog.showModal();
+});
+document.getElementById('longoFechar').addEventListener('click', () => longoDialog.close());
 
 const infoDialog = document.getElementById('infoDialog');
 const infoText = {

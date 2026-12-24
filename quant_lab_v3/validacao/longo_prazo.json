@@ -1,0 +1,109 @@
+{
+ "desde": "2000-08",
+ "ate": "2026-11",
+ "custo_anual": {
+  "ibov": 0.1,
+  "sp": 1.0,
+  "ouro": 1.0
+ },
+ "periodos": [
+  [
+   "2000-08",
+   "2010-08"
+  ],
+  [
+   "2010-08",
+   "2020-08"
+  ],
+  [
+   "2020-08",
+   "2026-11"
+  ]
+ ],
+ "carteiras": [
+  {
+   "nome": "Só CDI",
+   "anual": 12.1,
+   "queda": 0.0,
+   "venceu5": null,
+   "venceu10": null,
+   "periodos": [
+    15.5,
+    9.4,
+    10.9
+   ]
+  },
+  {
+   "nome": "90% CDI, 10% S&P 500",
+   "anual": 12.3,
+   "queda": -1.2,
+   "venceu5": 64,
+   "venceu10": 71,
+   "periodos": [
+    13.7,
+    11.4,
+    11.4
+   ]
+  },
+  {
+   "nome": "80% CDI, 20% Ibovespa",
+   "anual": 12.0,
+   "queda": -6.6,
+   "venceu5": 57,
+   "venceu10": 53,
+   "periodos": [
+    16.4,
+    8.7,
+    10.8
+   ]
+  },
+  {
+   "nome": "80% CDI, 20% S&P 500",
+   "anual": 12.4,
+   "queda": -3.2,
+   "venceu5": 63,
+   "venceu10": 71,
+   "periodos": [
+    11.8,
+    13.3,
+    11.9
+   ]
+  },
+  {
+   "nome": "70% CDI, 10% Ibovespa, 10% S&P 500, 10% ouro",
+   "anual": 12.7,
+   "queda": -2.7,
+   "venceu5": 64,
+   "venceu10": 69,
+   "periodos": [
+    14.4,
+    11.9,
+    11.4
+   ]
+  },
+  {
+   "nome": "Só Ibovespa",
+   "anual": 9.2,
+   "queda": -51.3,
+   "venceu5": 45,
+   "venceu10": 32,
+   "periodos": [
+    14.0,
+    4.2,
+    9.7
+   ]
+  },
+  {
+   "nome": "Só S&P 500",
+   "anual": 11.7,
+   "queda": -48.3,
+   "venceu5": 61,
+   "venceu10": 64,
+   "periodos": [
+    -3.2,
+    27.7,
+    13.3
+   ]
+  }
+ ]
+}

@@ -4,24 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .b3 import B3_CATALOG, carregar_etfs_b3_salvos
-from .brasil import carregar_base_brasil_melhor
+from .brasil import carregar_base_brasil_melhor, fetch_bcb_series_sgs
+from .engine import BacktestConfig
+from .gates import vantagem_minima_detectavel
 from .journal import load_experiments
 
 
 INTERVALO_PAINEL = "1d"  # o painel só mostra candles diários
-CDI_DIA_CORRIDO = 1.141 ** (1.0 / 365.0) - 1.0  # só para datas fora da série do BCB
 
 
 def _selic_por_data(datas: list[str], base: pd.DataFrame) -> list[float]:
-    """Selic acumulada entre cada data e a anterior, para séries que pulam dias (ex.: pregões da B3)."""
+    """Selic acumulada entre cada data e a anterior, para séries que pulam dias (ex.: pregões da B3).
+
+    Fora da série do Banco Central, usa a taxa oficial mais próxima, espalhada pelos dias corridos.
+    """
     diaria = dict(zip(base["data"], base["selic_dia"].astype(float)))
     primeira, ultima = min(diaria), max(diaria)
+    uteis = [diaria[d] for d in sorted(diaria) if diaria[d] > 0] or [0.0]
+    antes, depois = ((1.0 + taxa) ** (252.0 / 365.0) - 1.0 for taxa in (uteis[0], uteis[-1]))
     taxas: list[float] = []
     for i, atual in enumerate(datas):
         fim = date.fromisoformat(atual)
@@ -30,9 +38,25 @@ def _selic_por_data(datas: list[str], base: pd.DataFrame) -> list[float]:
         while dia < fim:
             dia += timedelta(days=1)
             chave = dia.isoformat()
-            fator *= 1.0 + (diaria.get(chave, 0.0) if primeira <= chave <= ultima else CDI_DIA_CORRIDO)
+            fator *= 1.0 + (antes if chave < primeira else depois if chave > ultima else diaria.get(chave, 0.0))
         taxas.append(fator - 1.0)
     return taxas
+
+
+def selic_oficial_das_barras(df: pd.DataFrame) -> np.ndarray:
+    """Selic oficial do Banco Central acumulada entre uma barra e a seguinte (uma vez por dia nas barras menores)."""
+    datas = [str(t)[:10] for t in df["timestamp"]]
+    inicio, fim = (pd.Timestamp(d).strftime("%d/%m/%Y") for d in (datas[0], datas[-1]))
+    for tentativa in range(3):
+        try:
+            serie = fetch_bcb_series_sgs(11, inicio, fim)
+            break
+        except (OSError, ValueError) as exc:  # o Banco Central às vezes recusa um pedido isolado
+            if tentativa == 2:
+                raise RuntimeError(f"não consegui baixar a Selic do Banco Central ({exc}). Tente de novo.") from exc
+            time.sleep(2)
+    base = pd.DataFrame({"data": serie["data"], "selic_dia": serie["valor"] / 100.0})
+    return np.array(_selic_por_data(datas, base))
 
 
 def _reaproveitar_ativos_anteriores(atual: dict, anterior: dict, hoje: str) -> None:
@@ -80,6 +104,10 @@ def _extract_gates_summary(
             intervalo = str(r.get("interval", ""))
             if intervalo != INTERVALO_PAINEL and summary.get(key, {}).get("interval") == INTERVALO_PAINEL:
                 continue
+            mercado = "b3_avista" if str(r.get("symbol", "")).upper().endswith("-B3") else "spot_brl"
+            anos = rep.get("gate3_anos") or max(len(rep.get("gate3_equity_curve") or []) - 1, 0) / (
+                BacktestConfig.for_market(mercado, interval=intervalo or INTERVALO_PAINEL).barras_por_ano)
+            alcance = vantagem_minima_detectavel(anos, min(float(r.get("bonferroni_wf_alpha") or 0.05), 0.05))
             summary[key] = {
                 "interval": intervalo,
                 "symbol": sym,
@@ -100,6 +128,9 @@ def _extract_gates_summary(
                 "g3_trades": int(wf.get("closed_trades", 0)),
                 "g3_cdi": rep.get("gate3_cdi_return_pct"),
                 "g3_bh": wf.get("buy_and_hold_return_pct"),
+                "g3_mix": rep.get("gate3_mix_return_pct"),
+                "g3_anos": round(anos, 1) if anos else None,
+                "sharpe_min": round(alcance, 1) if alcance else None,
                 "g4_ok": bool(rep.get("gate4_passed")),
                 "g4_p": round(float(rep.get("gate4_wf_p_value", 1.0)), 4),
                 "overall": bool(rep.get("overall_passed")),
@@ -111,6 +142,12 @@ def _extract_gates_summary(
 def _piores_quedas() -> dict[str, dict]:
     """Maior queda em reais desde 1994, por ativo, medida por `validacao/medir_quedas.py`."""
     arquivo = Path(__file__).resolve().parent.parent / "validacao" / "quedas_historicas.json"
+    return json.loads(arquivo.read_text(encoding="utf-8"))
+
+
+def _longo_prazo() -> dict:
+    """Carteiras simples desde 2000, medidas por `validacao/medir_longo_prazo.py`."""
+    arquivo = Path(__file__).resolve().parent.parent / "validacao" / "longo_prazo.json"
     return json.loads(arquivo.read_text(encoding="utf-8"))
 
 
@@ -161,6 +198,7 @@ def _build_dinero_view_html(
         },
         "gatesByKey": _extract_gates_summary(),
         "quedas": _piores_quedas(),
+        "longoPrazo": _longo_prazo(),
         "dataSourceMode": source_mode,
         "provenance": _compute_provenance(),
     }

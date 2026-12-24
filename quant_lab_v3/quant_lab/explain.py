@@ -6,7 +6,7 @@ calcularam e explica em palavras, com um semáforo (🟢 / 🟡 / 🔴) e o pró
 
 from __future__ import annotations
 
-from .gates import G1_MIN_PF, G1_MIN_PLATEAU, G2_ALPHA, G3_MIN_PF, G4_ALPHA
+from .gates import G1_MIN_PF, G1_MIN_PLATEAU, G2_ALPHA, G3_MIN_PF, G4_ALPHA, vantagem_minima_detectavel
 
 VERDE, AMARELO, VERMELHO = "🟢", "🟡", "🔴"
 
@@ -203,6 +203,12 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
             partes3.append(f"Não venceu o CDI do período ({_pct(float(cdi3))}).")
         if bh is not None and ret <= float(bh):
             partes3.append("Rendeu menos que só segurar o ativo, com mais trabalho e custo.")
+    mix = report.get("gate3_mix_return_pct")
+    if mix is not None:
+        partes3.append(f"Uma carteira parada, sempre com {_num(float(report['gate3_mix_exposure_pct']), 0)}% investidos, "
+                       f"rendeu {_pct(float(mix))}, com pior queda de {_num(abs(float(report['gate3_mix_max_dd_pct'])))}%.")
+        if ret <= float(mix):
+            partes3.append("A regra não rendeu mais que ela: escolher a hora de entrar e sair não ajudou.")
     t3 = " ".join(partes3)
 
     # Gate 4
@@ -240,6 +246,12 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
             f"Alerta de decaimento de edge fora da amostra: 1ª metade fez {_pct(h1)}, mas 2ª metade caiu para {_pct(h2)}."
         )
 
+    anos = float(report.get("gate3_anos") or 0.0)
+    alcance = vantagem_minima_detectavel(anos, min(alpha, G4_ALPHA))
+    if not report.get("overall_passed") and alcance is not None:
+        atencao.append(f"Com {_num(anos)} {'ano' if anos < 2 else 'anos'} de teste, só uma vantagem muito grande apareceria "
+                       f"(Sharpe de uns {_num(alcance)} acima do CDI). Não provada não quer dizer que nunca funciona.")
+
     primeiro_falho = next((g["gate"] for g in gates if not g["passou"]), None)
     if report.get("overall_passed") and bonf_ok:
         semaforo = VERDE
@@ -259,7 +271,7 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
             3: "não funcionou em dados que ela nunca tinha visto",
             4: "o resultado em dados novos parece acaso",
         }.get(primeiro_falho or 0, "não passou em todos os testes")
-        resumo = f"Reprovada no Gate {primeiro_falho}: {motivo}. Não use esta estratégia."
+        resumo = f"Não provada: parou no Gate {primeiro_falho}, porque {motivo}. Não use esta estratégia."
         proximo = "Descarte esta estratégia neste ativo. Nada para operar, nem em simulação."
 
     if demo:

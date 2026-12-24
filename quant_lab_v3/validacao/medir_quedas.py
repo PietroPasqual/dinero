@@ -53,22 +53,27 @@ def maior_queda(serie: pd.Series, base: str) -> dict:
     }
 
 
-def main() -> None:
-    hoje = pd.Timestamp.now(tz="America/Sao_Paulo").strftime("%Y-%m-%d")
+def serie_bcb(codigo: int, hoje: str) -> pd.Series:
+    """Série do Banco Central desde o Plano Real, sem o dia de hoje, que ainda pode mudar."""
     blocos = []
     for ano in range(1994, int(hoje[:4]) + 1, 8):  # o Banco Central limita o período de cada pedido
         de, ate = max(f"{ano}-01-01", INICIO), min(f"{ano + 7}-12-31", hoje)
         periodo = [pd.Timestamp(d).strftime("%d/%m/%Y") for d in (de, ate)]
         for tentativa in range(5):
             try:
-                blocos.append(fetch_bcb_series_sgs(1, *periodo))
+                blocos.append(fetch_bcb_series_sgs(codigo, *periodo))
                 break
             except OSError:  # o Banco Central às vezes recusa um pedido isolado
                 if tentativa == 4:
                     raise
                 time.sleep(3)
-    ptax = pd.concat(blocos).drop_duplicates("data").set_index("data")["valor"].sort_index()
-    ptax = ptax[ptax.index < hoje]
+    serie = pd.concat(blocos).drop_duplicates("data").set_index("data")["valor"].sort_index()
+    return serie[serie.index < hoje]
+
+
+def main() -> None:
+    hoje = pd.Timestamp.now(tz="America/Sao_Paulo").strftime("%Y-%m-%d")
+    ptax = serie_bcb(1, hoje)
     saida = {"USDTBRL": maior_queda(ptax, "dólar PTAX")}
     for ativo, (codigo, converter, base) in BASES.items():
         serie = fechamentos_yahoo(codigo)

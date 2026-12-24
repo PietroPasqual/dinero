@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, replace
+from statistics import NormalDist
 import os
 import pickle
 
@@ -267,6 +268,17 @@ def _worker_wf_batch(args: tuple) -> list[float]:
     )
 
 
+def vantagem_minima_detectavel(anos: float, alfa: float, chance: float = 0.80) -> float | None:
+    """Menor Sharpe anual acima do CDI que um teste de `anos` acharia com 80% de chance.
+
+    Aproximação para retornos independentes e normais. Serve para dizer o alcance do teste, não aprova nada.
+    """
+    if not anos > 0 or not 0 < alfa < 1:
+        return None
+    normal = NormalDist()
+    return (normal.inv_cdf(1 - alfa) + normal.inv_cdf(chance)) / anos**0.5
+
+
 @dataclass
 class FourGateReport:
     strategy: str
@@ -297,6 +309,11 @@ class FourGateReport:
     gate3_second_half_return_pct: float = 0.0
     gate3_edge_decay_warning: bool = False
     gate3_cdi_return_pct: float | None = None  # CDI exigido no trecho OOS (só em BRL)
+    # Mistura parada: a exposição média da regra, mantida o tempo todo no mesmo trecho (só em BRL)
+    gate3_mix_exposure_pct: float | None = None
+    gate3_mix_return_pct: float | None = None
+    gate3_mix_max_dd_pct: float | None = None
+    gate3_anos: float | None = None  # duração do trecho fora da amostra
 
     def to_dict(self, compact: bool = False) -> dict:
         d = asdict(self)
@@ -322,12 +339,15 @@ def run_four_gates(
     embargo_bars: int = 0,
     workers: int | None = None,
     cash_rate_per_bar: np.ndarray | None = None,
+    cdi_oficial_per_bar: np.ndarray | None = None,
 ) -> FourGateReport:
     """Executa os 4 Gates em ordem usando permutação OHLC completa (com paralelismo determinístico opcional).
 
     Em BRL, o Gate 3 exige vencer o CDI e o Buy & Hold no mesmo trecho fora da amostra, mesmo quando o
     caixa da simulação não é remunerado (spot_brl). Quando há caixa remunerado
     (config.cash_yield_annual_pct > 0 ou cash_rate_per_bar), o Profit Factor também é em excesso ao CDI.
+    Exige ainda vencer a mistura parada: a exposição média da regra, mantida o tempo todo. Ela usa uma média só
+    conhecida no fim e não paga reajustes. `cdi_oficial_per_bar` só pode subir a régua de CDI_ANUAL_PADRAO_PCT.
     """
     n = len(ohlc["close"])
     train_bars = int(n * train_ratio)
@@ -410,17 +430,28 @@ def run_four_gates(
     gate3_enough_trades = wf_metrics.closed_trades >= min_oos_trades
     hurdle_ok = (wf_metrics.excess_return_vs_cdi_pct > 0) if has_cdi_hurdle else (wf_metrics.total_return_pct > 0)
     cdi_oos_pct = None
-    vence_cdi = vence_bh = True
+    vence_cdi = vence_bh = vence_mix = True
+    mix_pct = mix_ret = mix_dd = None
     if config.currency == "BRL":
         cdi_oos_pct = wf_metrics.cdi_benchmark_return_pct
-        if cash_rate_per_bar is None:  # a taxa informada nunca baixa a régua do CDI de referência
+        if cash_rate_per_bar is None or cdi_oficial_per_bar is not None:  # nenhuma taxa baixa a régua de referência
             taxa = max(config.cash_yield_annual_pct, CDI_ANUAL_PADRAO_PCT)
             cfg_cdi = replace(config, cash_yield_annual_pct=taxa)
             cdi_log = resolve_cash_log_returns(n - oos_start - 1, cfg_cdi)
             cdi_oos_pct = round((float(np.exp(np.sum(cdi_log))) - 1.0) * 100.0, 2)
+            if cdi_oficial_per_bar is not None:
+                oficial = np.prod(1.0 + _slice_cash(cdi_oficial_per_bar, oos_start, None)[1:]) - 1.0
+                cdi_oos_pct = max(cdi_oos_pct, round(float(oficial) * 100.0, 2))
         vence_cdi = wf_metrics.total_return_pct > cdi_oos_pct
         vence_bh = wf_metrics.total_return_pct > wf_metrics.buy_and_hold_return_pct
-    gate3_passed = wf_pf >= G3_MIN_PF and hurdle_ok and vence_cdi and vence_bh and gate3_enough_trades
+        peso = float(np.mean(oos_positions[oos_start:-1]))
+        mix = run_backtest_from_positions(
+            ohlc["close"][oos_start:], np.full(n - oos_start, peso), config,
+            high=ohlc["high"][oos_start:], low=ohlc["low"][oos_start:], cash_rate_per_bar=oos_cash,
+        )
+        mix_pct, mix_ret, mix_dd = round(peso * 100.0, 1), mix.total_return_pct, mix.max_drawdown_pct
+        vence_mix = wf_metrics.total_return_pct > mix_ret
+    gate3_passed = wf_pf >= G3_MIN_PF and hurdle_ok and vence_cdi and vence_bh and vence_mix and gate3_enough_trades
 
     beats_wf = sum(1 for s in raw_wf_scores if s >= wf_pf)
     wf_perm_scores = [round(s, 4) for s in raw_wf_scores]
@@ -446,6 +477,8 @@ def run_four_gates(
             verdict = "REJEITADA NO GATE 3 (não superou o CDI/Selic fora da amostra após custos)."
         elif not vence_bh:
             verdict = "REJEITADA NO GATE 3 (rendeu menos que só segurar o ativo fora da amostra)."
+        elif not vence_mix:
+            verdict = "REJEITADA NO GATE 3 (não rendeu mais que uma carteira parada com a mesma exposição média)."
         else:
             verdict = "REJEITADA NO GATE 3 (ganhos pequenos demais perto das perdas fora da amostra)."
     else:
@@ -480,4 +513,8 @@ def run_four_gates(
         gate3_second_half_return_pct=second_h,
         gate3_edge_decay_warning=edge_decay,
         gate3_cdi_return_pct=cdi_oos_pct,
+        gate3_mix_exposure_pct=mix_pct,
+        gate3_mix_return_pct=mix_ret,
+        gate3_mix_max_dd_pct=mix_dd,
+        gate3_anos=round((n - oos_start - 1) / config.barras_por_ano, 3),
     )

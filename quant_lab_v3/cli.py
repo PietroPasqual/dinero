@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd
 
 from quant_lab.b3 import baixar_historico_fechado, calcular_market_breadth, carregar_etfs_b3_salvos, listar_catalogo_b3, recortar_historico_confiavel, sincronizar_etfs_b3, validar_carteira_b3_cdi
-from quant_lab.brasil import fetch_bcb_series_sgs, sincronizar_dados_diarios_br, validar_estrategias_brasil
-from quant_lab.view_export import _reaproveitar_ativos_anteriores, _selic_por_data, build_dinero_view_html
+from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
+from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html, selic_oficial_das_barras
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
 from quant_lab.dashboard import build_dashboard
@@ -275,22 +275,6 @@ def _impressao_digital(df: pd.DataFrame, selic: np.ndarray | None) -> str:
     return h.hexdigest()
 
 
-def _selic_real_das_barras(df: pd.DataFrame) -> np.ndarray:
-    """Selic oficial do Banco Central acumulada entre um pregão e o seguinte."""
-    datas = [str(t)[:10] for t in df["timestamp"]]
-    inicio, fim = (pd.Timestamp(d).strftime("%d/%m/%Y") for d in (datas[0], datas[-1]))
-    for tentativa in range(3):
-        try:
-            serie = fetch_bcb_series_sgs(11, inicio, fim)
-            break
-        except (OSError, ValueError) as exc:  # o Banco Central às vezes recusa um pedido isolado
-            if tentativa == 2:
-                raise RuntimeError(f"não consegui baixar a Selic do Banco Central ({exc}). Tente de novo.") from exc
-            time.sleep(2)
-    base = pd.DataFrame({"data": serie["data"], "selic_dia": serie["valor"] / 100.0})
-    return np.array(_selic_por_data(datas, base))
-
-
 def _executar(args: argparse.Namespace) -> None:
     is_spot = args.market in ("brasil_cdi", "b3_avista", "spot", "spot_brl")
     api_market = "spot" if is_spot else "futures"
@@ -521,7 +505,10 @@ def _executar(args: argparse.Namespace) -> None:
     if args.command in ("gates", "backtest"):
         spec = get_strategy(args.strategy, market=args.market)
 
-    selic_real = None  # sem série real, vale a taxa anual do mercado
+    selic_real = None  # rendimento do caixa; sem série real, vale a taxa anual do mercado
+    # Exigência do Gate 3 em cripto: só pode subir o piso de CDI_ANUAL_PADRAO_PCT. Não vira caixa nos gates,
+    # porque uma Selic abaixo do piso facilitaria os Gates 1, 2 e 4.
+    cdi_oficial = None
     if args.demo:
         df = generate_demo_data(n_bars=1600, interval=args.interval, regime_trend=args.demo_trend)
         source_label = "DEMO-TREND" if args.demo_trend else "DEMO-NOISE"
@@ -532,13 +519,17 @@ def _executar(args: argparse.Namespace) -> None:
             df, aviso_b3 = recortar_historico_confiavel(baixar_historico_fechado(b3_sym, args.days))
             if aviso_b3:
                 print(f"⚠️  {aviso_b3}")
-            selic_real = _selic_real_das_barras(df)
+            selic_real = selic_oficial_das_barras(df)
             source_label = f"{b3_sym}-B3"
         else:
             df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
             source_label = symbol if not is_spot else f"{symbol}-SPOT"
+            if args.market in ("brasil_cdi", "spot_brl") and args.command in ("gates", "batch", "backtest"):
+                cdi_oficial = selic_oficial_das_barras(df)
+                if args.command == "backtest" and args.market == "brasil_cdi" and args.cdi_anual is None:
+                    selic_real = cdi_oficial
 
-    if selic_real is not None and args.cdi_anual is not None:
+    if args.market == "b3_avista" and selic_real is not None and args.cdi_anual is not None:
         raise ValueError("em b3_avista com dados reais vale a Selic oficial de cada dia; tire --cdi-anual.")
     cfg = BacktestConfig.for_market(
         market=args.market,
@@ -646,14 +637,18 @@ def _executar(args: argparse.Namespace) -> None:
             wf_perms=spec_wf_perms,
             embargo_bars=args.embargo_bars,
             cash_rate_per_bar=selic_real,
+            cdi_oficial_per_bar=cdi_oficial,
         )
         entry = log_experiment(source_label, args.interval, report, planejados=args.testes_planejados, contexto={
             "market": args.market,
             "barras": len(ohlc["close"]),
             "de": str(df["timestamp"].iloc[0])[:10],
             "ate": str(df["timestamp"].iloc[-1])[:10],
-            "dados_sha256": _impressao_digital(df, selic_real),
-            "cdi": "Selic diária BCB (série 11)" if selic_real is not None else f"piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a.",
+            "dados_sha256": _impressao_digital(df, selic_real if selic_real is not None else cdi_oficial),
+            "cdi": " com ".join(filter(None, [
+                "Selic diária BCB (série 11)" if selic_real is not None or cdi_oficial is not None else "",
+                f"piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a." if selic_real is None or cdi_oficial is not None else "",
+            ])),
             "caixa_pct_aa": None if selic_real is not None else cfg.cash_yield_annual_pct,
             "custo_por_troca_pct": round((cfg.fee_rate + cfg.slippage_rate) * 100, 4),
             "embargo": args.embargo_bars,

@@ -56,9 +56,11 @@ class TestCdiPorPregao(unittest.TestCase):
         self.assertAlmostEqual(taxas[1], 0.0005, places=9)
         self.assertAlmostEqual(taxas[2], 1.0005**2 - 1, places=9)
 
-    def test_dias_fora_da_base_usam_taxa_de_dia_corrido(self) -> None:
-        taxas = _selic_por_data(["2025-01-08", "2025-01-11"], self.base)
-        self.assertAlmostEqual(taxas[1], 1.141 ** (3 / 365) - 1, places=9)
+    def test_dias_fora_da_base_usam_a_taxa_oficial_mais_proxima(self) -> None:
+        base = self.base.assign(selic_dia=[0.0004, 0.0, 0.0, 0.0005, 0.0005, 0.0006])
+        taxas = _selic_por_data(["2024-12-30", "2025-01-01", "2025-01-08", "2025-01-11"], base)
+        self.assertAlmostEqual(taxas[1], 1.0004 ** (2 * 252 / 365) - 1, places=9)
+        self.assertAlmostEqual(taxas[3], 1.0006 ** (3 * 252 / 365) - 1, places=9)
 
     def test_acumulado_dos_pregoes_igual_ao_do_calendario(self) -> None:
         datas = pd.date_range("2025-01-01", "2025-12-31").strftime("%Y-%m-%d")
@@ -150,7 +152,7 @@ class TestTemplateJs(unittest.TestCase):
         aprovado4h = status({"interval": "4h", "overall": True})
         self.assertFalse(aprovado4h["aprovada"])
         self.assertIn("não operar real", aprovado4h["texto"])
-        self.assertEqual(status({"interval": "1d", "overall": False})["texto"], "reprovada nos 4 Gates (não operar real)")
+        self.assertEqual(status({"interval": "1d", "overall": False})["texto"], "não provada: reprovou nos 4 Gates (não operar real)")
         self.assertTrue(status({"interval": "1d", "overall": True})["aprovada"])
         self.assertEqual(status(None)["texto"], "sem rodada nos 4 Gates")
 
@@ -162,9 +164,9 @@ class TestTemplateJs(unittest.TestCase):
         emb = {"dates": ["2025-01-03", "2025-01-04", "2025-01-05", "2025-01-06"], "selic": [0.0005, 0, 0, 0.0006]}
         r = _rodar_js(["selicPorData"], "return selicPorData(['2025-01-03','2025-01-06','2025-01-09']);", emb)
         self.assertAlmostEqual(r[1], 0.0006, places=9)
-        self.assertAlmostEqual(r[2], 1.141 ** (3 / 365) - 1, places=9)
+        self.assertAlmostEqual(r[2], 1.0006 ** (3 * 252 / 365) - 1, places=9)
         r = _rodar_js(["selicPorData"], "return selicPorData(['1','2']);", emb)
-        self.assertAlmostEqual(r[1], 1.141 ** (1 / 365) - 1, places=9)
+        self.assertAlmostEqual(r[1], 1.0006 ** (252 / 365) - 1, places=9)
 
     def test_meta_de_cdi_da_regra_respeita_pregoes_por_ano(self) -> None:
         # +7,5% em 120 barras supera a meta em dias corridos (6,4%), mas não em 120 pregões (8,5%)

@@ -105,7 +105,10 @@ if __name__ == "__main__":
 
 ## O que mudou nesta revisão
 
-- Em BRL, o Gate 3 só aprova quem rendeu mais que o CDI e mais que só segurar o ativo no mesmo trecho fora da amostra. Sem taxa informada, o CDI usado é 14,10% ao ano. No `spot_brl` o caixa parado não rende, então a exigência é dura para estratégias que ficam muito tempo fora do mercado; o modo `brasil_cdi` remunera esse caixa.
+- Em BRL, o Gate 3 só aprova quem rendeu mais que o CDI e mais que só segurar o ativo no mesmo trecho fora da amostra. Com dados reais, vale o maior entre a Selic oficial do período e 14,10% ao ano; nenhuma taxa informada baixa esse piso. No `spot_brl` o caixa parado não rende, então a exigência é dura para estratégias que ficam muito tempo fora do mercado; o modo `brasil_cdi` remunera esse caixa: nos gates, a 14,10% ou à taxa de `--cdi-anual`; no `backtest` simples, pela Selic oficial de cada dia.
+- Em BRL, o Gate 3 também exige render mais que uma **carteira parada**, que mantém o tempo todo a exposição média da regra. Se a parada vai igual ou melhor, escolher a hora de entrar e sair não ajudou. A média só é conhecida no fim e a parada não paga reajustes. Rodadas antigas do diário não têm esse campo.
+- O resumo diz "não provada" e mostra o alcance do teste: a menor vantagem sobre o CDI que aquele tempo de dados mostraria em 80% das vezes. É uma aproximação e não muda nenhum gate.
+- `python validacao/medir_longo_prazo.py` mede carteiras simples desde 2000 para o botão "E no longo prazo?". Com `--congelado`, refaz a conta só com o CSV guardado. É estudo, não passa pelos 4 Gates.
 - No mercado `b3_avista`, o CDI e as taxas anuais usam 252 pregões por ano, e não 365 dias. Com dados reais, o caixa e a exigência de CDI do Gate 3 usam a Selic diária do Banco Central, e `--cdi-anual` é recusado.
 - `--testes-planejados N` fixa a régua do Gate 4 em 0,05/N desde o primeiro teste de um lote declarado antes. O diário guarda as datas e uma impressão digital dos dados de cada rodada.
 - O motor conta uma operação para o mínimo do Gate 3 quando ela fecha. Uma posição aberta no fim da série ainda afeta o patrimônio. Liquidação encerra a operação.

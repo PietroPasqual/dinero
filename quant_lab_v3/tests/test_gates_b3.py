@@ -15,7 +15,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from quant_lab import b3
+from quant_lab import b3, view_export
 from quant_lab.data_loader import generate_demo_data
 from quant_lab.engine import BacktestConfig, df_to_ohlc
 from quant_lab.gates import run_four_gates
@@ -94,23 +94,21 @@ class TestDadosDaB3(unittest.TestCase):
 
 
     def test_cdi_das_barras_e_a_selic_oficial_acumulada(self) -> None:
-        import cli
         df = pd.DataFrame({"timestamp": ["2026-12-21 13:00:00+00:00", "2026-12-23 13:00:00+00:00"]})  # 22/12 sem pregão
         bcb = pd.DataFrame({"data": ["2026-12-21", "2026-12-22", "2026-12-23"], "valor": [0.05, 0.05, 0.04]})
-        with patch.object(cli, "fetch_bcb_series_sgs", return_value=bcb):
-            taxas = cli._selic_real_das_barras(df)
+        with patch.object(view_export, "fetch_bcb_series_sgs", return_value=bcb):
+            taxas = view_export.selic_oficial_das_barras(df)
         np.testing.assert_allclose(taxas, [0.0005, 1.0005 * 1.0004 - 1])
 
     def test_banco_central_fora_do_ar_tenta_de_novo_e_explica(self) -> None:
-        import cli
         df = pd.DataFrame({"timestamp": ["2026-12-22 13:00:00+00:00", "2026-12-23 13:00:00+00:00"]})
         bcb = pd.DataFrame({"data": ["2026-12-22", "2026-12-23"], "valor": [0.05, 0.05]})
-        with patch.object(cli.time, "sleep"):
-            with patch.object(cli, "fetch_bcb_series_sgs", side_effect=[TimeoutError(), bcb]):
-                self.assertEqual(len(cli._selic_real_das_barras(df)), 2)
-            with patch.object(cli, "fetch_bcb_series_sgs", side_effect=TimeoutError("lento")), \
+        with patch.object(view_export.time, "sleep"):
+            with patch.object(view_export, "fetch_bcb_series_sgs", side_effect=[TimeoutError(), bcb]):
+                self.assertEqual(len(view_export.selic_oficial_das_barras(df)), 2)
+            with patch.object(view_export, "fetch_bcb_series_sgs", side_effect=TimeoutError("lento")), \
                     self.assertRaisesRegex(RuntimeError, "Banco Central"):
-                cli._selic_real_das_barras(df)
+                view_export.selic_oficial_das_barras(df)
 
 
 class TestRegistroEPainel(unittest.TestCase):
@@ -141,7 +139,7 @@ class TestRegistroEPainel(unittest.TestCase):
                 "--is-perms", "1000", "--wf-perms", "150", *extra]
         rapido = lambda **kw: run_four_gates(**{**kw, "is_perms": 3, "wf_perms": 3, "workers": 1})
         with patch.object(sys, "argv", argv), patch.object(cli, "baixar_historico_fechado", return_value=df), \
-                patch.object(cli, "fetch_bcb_series_sgs", return_value=pd.DataFrame({"data": datas, "valor": 0.05})), \
+                patch.object(view_export, "fetch_bcb_series_sgs", return_value=pd.DataFrame({"data": datas, "valor": 0.05})), \
                 patch.object(cli, "log_experiment", side_effect=diario), patch("builtins.print"), \
                 patch.object(cli, "min_wf_perms_for_next_test", side_effect=lambda sym, **kw: min_wf_perms_for_next_test(
                     sym, Path(tmp) / "j.jsonl", **kw)), \
@@ -189,8 +187,8 @@ class TestRegistroEPainel(unittest.TestCase):
         for ticker in ("BOVA11", "IVVB11", "GOLD11"):
             df = pd.read_csv(raiz / "validacao" / f"{ticker}-1d-20261222.csv", float_precision="round_trip")
             inicio = str(df["timestamp"].iloc[0])[:10]
-            with patch.object(cli, "fetch_bcb_series_sgs", return_value=selic[selic["data"] >= inicio]):
-                digital = cli._impressao_digital(df, cli._selic_real_das_barras(df))
+            with patch.object(view_export, "fetch_bcb_series_sgs", return_value=selic[selic["data"] >= inicio]):
+                digital = cli._impressao_digital(df, view_export.selic_oficial_das_barras(df))
             rodadas = [x for x in linhas if x["symbol"] == f"{ticker}-B3" and x["contexto"]["ate"] == "2026-12-22"]
             self.assertEqual(len(rodadas), 8)
             self.assertEqual({x["contexto"]["dados_sha256"] for x in rodadas}, {digital}, ticker)
