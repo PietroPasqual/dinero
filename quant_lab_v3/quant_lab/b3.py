@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import cotahist
+
 
 @dataclass(frozen=True)
 class B3AssetSpec:
@@ -291,21 +293,36 @@ def sincronizar_etfs_b3(
     days: int = 730,
     pasta_out: Path | None = None,
 ) -> dict[str, str]:
-    """Baixa dados reais diários dos ETFs da B3 via Yahoo Finance (.SA) e congela em validacao/b3/."""
+    """Baixa dados reais diários dos ETFs da B3 via Yahoo Finance (.SA), confere com a B3 e congela em validacao/b3/."""
     out_dir = pasta_out or (Path(__file__).resolve().parent.parent / "validacao" / "b3")
     out_dir.mkdir(parents=True, exist_ok=True)
     status: dict[str, str] = {}
+    series: dict[str, pd.DataFrame] = {}
     for tk in tickers:
         try:
             df = baixar_historico_fechado(tk, days)
             if len(df) >= 30:
-                dest = out_dir / f"{tk}-1d.csv"
-                df.to_csv(dest, index=False)
-                status[tk] = f"OK ({len(df)} barras -> {dest.name})"
+                series[tk] = df
             else:
                 status[tk] = f"IGNORADO (apenas {len(df)} barras)"
         except Exception as exc:
             status[tk] = f"ERRO ({type(exc).__name__}: {exc})"
+
+    # Dias com defeito no Yahoo são trocados pelo arquivo oficial da B3, que não traz ETF de renda fixa.
+    suspeitos = {tk: cotahist.dias_para_conferir(df) for tk, df in series.items() if tk in cotahist.TICKERS}
+    oficial = cotahist.guardados()
+    novos = sorted({d for dias in suspeitos.values() for d in dias} - set(oficial))
+    if novos:
+        oficial.update(cotahist.baixar_dias(novos))
+    for tk, df in series.items():
+        nota = ""
+        if tk in suspeitos:
+            df, mudou = cotahist.conferir(df, tk, oficial)
+            sem_resposta = [d for d in suspeitos[tk] if d not in oficial]
+            nota = f", {mudou} dias acertados com o arquivo da B3" + (f", sem resposta da B3 para {', '.join(sem_resposta)}" if sem_resposta else "")
+        dest = out_dir / f"{tk}-1d.csv"
+        df.to_csv(dest, index=False)
+        status[tk] = f"OK ({len(df)} barras{nota} -> {dest.name})"
     return status
 
 

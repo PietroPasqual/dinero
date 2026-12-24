@@ -55,6 +55,15 @@ class TestAporteGuardaOAtivo(unittest.TestCase):
         self.assertNotIn("O gráfico foi focado", corpo)
         self.assertNotIn("aporteTime", HTML)
 
+    def test_salvo_adulterado_nao_quebra_a_pagina(self) -> None:
+        self.assertIsNone(_salvo(asset="CUSTOM", csv=None))
+        self.assertIn("Object.hasOwn(EMBEDDED_DATA.extraAssets, state.myAporte.asset)", HTML)
+
+    def test_sem_data_nao_troca_o_aporte_salvo(self) -> None:
+        trecho = HTML[HTML.index("getElementById('applyAporteBtn').addEventListener"):HTML.index("localStorage.setItem('dinero_my_aporte'")]
+        self.assertIn("if (!campoData.reportValidity()", trecho)
+        self.assertRegex(HTML, r'<input id="aporteDate"[^>]* required')
+
 
 class TestPeriodoENumeros(unittest.TestCase):
     def test_periodo_conta_dias_corridos(self) -> None:
@@ -72,6 +81,13 @@ class TestPeriodoENumeros(unittest.TestCase):
         self.assertIn("precoTela(", _funcao("updateHud"))
         self.assertIn("precoTela(", _funcao("renderMainPane"))
         self.assertIn("toFixed(4).replace('.', ',')", _funcao("updateHud"))
+
+    def test_datas_no_formato_brasileiro(self) -> None:
+        r = _rodar_js(["dataBr"], "return ['2026-12-23', '2026-12-23 10:00', '17'].map(dataBr);")
+        self.assertEqual(r, ["23/12/2026", "23/12/2026 10:00", "17"])
+        self.assertIn("dataBr(", _funcao("updateHud"))
+        self.assertIn("dataBr(", _funcao("renderAll"))
+        self.assertNotIn("fillText(dates[idx]", HTML)
 
     def test_carteiras_acompanham_o_capital(self) -> None:
         trecho = HTML[HTML.index("getElementById('capSlider').addEventListener"):HTML.index("getElementById('feeSlider').addEventListener")]

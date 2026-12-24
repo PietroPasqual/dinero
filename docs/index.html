@@ -1465,7 +1465,7 @@ body.light-theme #dataFreshness { color:#475569; }
         <div class="form-row">
           <div>
             <label class="field-lbl" for="aporteDate">Data da Entrada</label>
-            <input id="aporteDate" class="field-in" type="date" value="2025-06-01">
+            <input id="aporteDate" class="field-in" type="date" value="2025-06-01" required>
           </div>
           <div>
             <label class="field-lbl" for="aporteValor">Valor Investido (R$)</label>
@@ -1514,7 +1514,7 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-sub" id="apDiffLiq">—</div>
           </div>
         </div>
-        <div id="apNote" class="port-desc" style="margin-top:10px;">
+        <div id="apNote" class="port-desc" style="margin-top:10px; overflow-wrap:anywhere;">
           Escolha no topo o ativo que você comprou, preencha a data e o valor e clique em <strong>Focar a partir daqui</strong> para iniciar o gráfico na sua entrada e comparar a evolução contra o CDI real.
         </div>
       </div>
@@ -2441,6 +2441,9 @@ function recompute() {
 function fmtBRL(v, dec = 2) {
   return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
+function dataBr(d) {
+  return d.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
+}
 function precoTela(v, dec) {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
@@ -2892,7 +2895,7 @@ function renderMainPane() {
       ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(ax, PAD_T); ctx.lineTo(ax, h - PAD_B); ctx.stroke();
       ctx.setLineDash([]);
-      const lbl = `ENTRADA ${state.myAporte.date}`;
+      const lbl = `ENTRADA ${dataBr(state.myAporte.date)}`;
       ctx.font = '10.5px "JetBrains Mono", monospace';
       const tw = ctx.measureText(lbl).width + 10;
       const bx = Math.min(PAD_L + plotW - tw - 2, Math.max(PAD_L + 2, ax + 4));
@@ -2921,7 +2924,7 @@ function renderMainPane() {
     const x = PAD_L + (idx - start + 0.5) * step;
     ctx.textAlign = t === 0 ? 'left' : (t === xTicks ? 'right' : 'center');
     const tx = t === 0 ? PAD_L : (t === xTicks ? PAD_L + plotW : x);
-    ctx.fillText(dates[idx], tx, h - 8);
+    ctx.fillText(dataBr(dates[idx]), tx, h - 8);
   }
 
   drawCrosshair(ctx, h, start, end, plotW);
@@ -3076,7 +3079,7 @@ function updateHud() {
   const { ohlc, dates, selic, pos, eq, decimals } = computed;
   const up = ohlc.c[idx] >= ohlc.o[idx];
   const fP = v => precoTela(v, decimals);
-  document.getElementById('hudDate').textContent = dates[idx];
+  document.getElementById('hudDate').textContent = dataBr(dates[idx]);
   document.getElementById('hudO').textContent = fP(ohlc.o[idx]);
   document.getElementById('hudH').textContent = fP(ohlc.h[idx]);
   document.getElementById('hudL').textContent = fP(ohlc.l[idx]);
@@ -3102,7 +3105,7 @@ function renderAll() {
   if (!computed) return;
   if (state.viewEnd > state.viewStart) {
     const { dates } = computed;
-    document.getElementById('chartPeriod').textContent = `Gráfico de ${dates[state.viewStart]} a ${dates[state.viewEnd - 1]}.`;
+    document.getElementById('chartPeriod').textContent = `Gráfico de ${dataBr(dates[state.viewStart])} a ${dataBr(dates[state.viewEnd - 1])}.`;
   }
   document.querySelectorAll('.tf-btn').forEach(btn => {
     const n = computed.dates.length;
@@ -3368,7 +3371,7 @@ function renderB3Catalog() {
         <span class="b3-badge ${r.tipo === 'acao' ? 'isento' : ''}">${r.ir}</span>
       </div>
       <div class="port-desc">${r.setor} · ${EMBEDDED_DATA.extraAssets?.[r.ticker]
-        ? `Já está no painel. <button class="mini-btn" data-ativo="${r.ticker}" type="button">Ver no gráfico</button>`
+        ? `Já está no painel. <button class="mini-btn" style="min-height:28px;" data-ativo="${r.ticker}" type="button">Ver no gráfico</button>`
         : 'Para ver aqui, abra na aba CSV Local um arquivo exportado do TradingView.'}</div>
     </div>
   `).join('');
@@ -3530,7 +3533,7 @@ document.getElementById('exportPngBtn').addEventListener('click', () => {
   ctx.fillStyle = claro ? '#17253a' : '#ffffff';
   ctx.font = `600 ${Math.round(14 * escala)}px sans-serif`;
   const { dates } = computed;
-  ctx.fillText(`${state.asset === 'CUSTOM' ? nomeCsv() : state.asset} · ${dates[state.viewStart]} a ${dates[state.viewEnd - 1]}`, 12 * escala, 22 * escala, canvas.width - 24 * escala);
+  ctx.fillText(`${state.asset === 'CUSTOM' ? nomeCsv() : state.asset} · ${dataBr(dates[state.viewStart])} a ${dataBr(dates[state.viewEnd - 1])}`, 12 * escala, 22 * escala, canvas.width - 24 * escala);
   ctx.drawImage(grafico, 0, topo);
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
@@ -3914,6 +3917,7 @@ function aporteSalvo(texto) {
   if (!a || !a.active || typeof a.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return null;
   if (!(a.amount >= 10 && a.amount <= 1e9)) return null;
   if (a.customPrice != null && !(a.customPrice > 0 && a.customPrice <= 1e9)) return null;
+  if (a.asset === 'CUSTOM' && typeof a.csv !== 'string') return null;
   const soTexto = x => (typeof x === 'string' ? x : null);
   return { active: true, date: a.date, amount: Number(a.amount), customPrice: a.customPrice == null ? null : Number(a.customPrice), asset: soTexto(a.asset), csv: soTexto(a.csv), idx: -1 };
 }
@@ -3934,7 +3938,6 @@ function limparAporte() {
 }
 
 const nomeCsv = () => (state.customAsset ? state.customAsset.nome : null);
-const dataBr = d => d.split('-').reverse().join('/');
 
 function computeAporteMetrics() {
   if (!computed || !state.myAporte || !state.myAporte.active) {
@@ -4016,9 +4019,9 @@ document.querySelectorAll('input[data-min]').forEach(campo => {
 });
 
 document.getElementById('applyAporteBtn').addEventListener('click', () => {
-  const dateVal = document.getElementById('aporteDate').value;
+  const campoData = document.getElementById('aporteDate'), dateVal = campoData.value;
   const campoValor = document.getElementById('aporteValor'), campoPreco = document.getElementById('aportePreco');
-  if (!campoValor.reportValidity() || !campoPreco.reportValidity()) return;
+  if (!campoData.reportValidity() || !campoValor.reportValidity() || !campoPreco.reportValidity()) return;
   const amountVal = numeroBr(campoValor.value), customP = numeroBr(campoPreco.value);
   state.myAporte = {
     active: true,
@@ -4083,7 +4086,7 @@ window.addEventListener('load', () => {
       opt.textContent = item.label || (item.symbol + ' · B3 (Real)');
       sel.appendChild(opt);
     });
-    if (state.myAporte && (EMBEDDED_DATA.extraAssets[state.myAporte.asset] || state.myAporte.asset === 'USDTBRL')) {
+    if (state.myAporte && (Object.hasOwn(EMBEDDED_DATA.extraAssets, state.myAporte.asset) || state.myAporte.asset === 'USDTBRL')) {
       state.asset = sel.value = state.myAporte.asset;
       state.viewEnd = getActiveSeries().dates.length;
     }
