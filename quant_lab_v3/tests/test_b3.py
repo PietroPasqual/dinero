@@ -72,7 +72,7 @@ class TestB3EView(unittest.TestCase):
             self.assertTrue(out.exists())
             txt = out.read_text(encoding="utf-8")
             self.assertIn("Dinero View", txt)
-            self.assertIn("Mini Tutorial", txt)
+            self.assertIn('id="tutorialBtn"', txt)
 
     def test_cli_tutorial_b3_e_grafico(self) -> None:
         for cmd in ("tutorial", "b3", "grafico"):

@@ -361,7 +361,7 @@ def _executar(args: argparse.Namespace) -> None:
     if args.command == "grafico":
         out = build_dinero_view_html(Path(args.out))
         print(f"Terminal gráfico Dinero View gerado em: {out}")
-        print("Abra o arquivo no navegador e clique em 'Mini Tutorial' no topo para o passo a passo.")
+        print("Abra o arquivo no navegador e clique em 'Tutorial' no topo para o passo a passo.")
         return
 
     if args.command == "atualizar-dados":

@@ -158,7 +158,7 @@ class TestTemplateJs(unittest.TestCase):
 
     def test_titulo_usa_o_ativo_selecionado(self) -> None:
         r = _rodar_js(["tituloAtivo"], "return ['BTCBRL','USDTBRL','GOLD11','CUSTOM'].map(a => tituloAtivo(a));")
-        self.assertEqual(r, ["BTC/BRL · 1D", "USDT/BRL · 1D", "GOLD11 · 1D", "CSV Importado"])
+        self.assertEqual(r, ["Bitcoin (BTC/BRL)", "Dólar digital (USDT/BRL)", "Ouro em reais (GOLD11)", "Seu arquivo"])
 
     def test_cdi_do_csv_local_acumula_por_data(self) -> None:
         emb = {"dates": ["2025-01-03", "2025-01-04", "2025-01-05", "2025-01-06"], "selic": [0.0005, 0, 0, 0.0006]}

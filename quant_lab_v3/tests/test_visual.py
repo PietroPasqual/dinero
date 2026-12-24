@@ -1,0 +1,127 @@
+"""Aparência: letras legíveis, contraste nos dois temas, cores só nos tokens e a resposta contra o CDI em primeiro lugar."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tests.test_painel_correcoes import TEMPLATE, _rodar_js
+
+HTML = TEMPLATE.read_text(encoding="utf-8")
+CSS = re.search(r"(?s)<style>(.*?)</style>", HTML).group(1)
+JS = HTML[HTML.index("const EMBEDDED_DATA"):]
+
+
+def _tokens(seletor: str) -> dict[str, str]:
+    blocos = re.findall(rf"(?ms)^{re.escape(seletor)} \{{(.*?)\}}", CSS)
+    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", blocos[0])) if len(blocos) == 1 else {}
+
+
+ESCURO = _tokens(":root")
+TEMAS = {"escuro": ESCURO, "claro": {**ESCURO, **_tokens("body.light-theme")}}
+
+
+def _luz(cor: str) -> float:
+    canais = [int(cor[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canais)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contraste(a: str, b: str) -> float:
+    claro, escuro = sorted((_luz(a), _luz(b)), reverse=True)
+    return (claro + 0.05) / (escuro + 0.05)
+
+
+class TestLeitura(unittest.TestCase):
+    def test_texto_tem_contraste_nos_dois_temas(self) -> None:
+        for tema, t in TEMAS.items():
+            for texto in ("text", "muted", "accent", "bull", "bear", "aviso"):
+                for fundo in ("bg", "panel", "panel-2"):
+                    self.assertGreaterEqual(_contraste(t[texto], t[fundo]), 4.5, f"{tema}: {texto} em {fundo}")
+            for texto, fundo in (("on-fill", "fill"), ("bull", "ok-bg"), ("bear", "bad-bg"), ("aviso", "aviso-bg"), ("text", "sel-bg"), ("accent", "sel-bg"), ("bull", "sel-bg"), ("bear", "sel-bg")):
+                self.assertGreaterEqual(_contraste(t[texto], t[fundo]), 4.5, f"{tema}: {texto} em {fundo}")
+
+    def test_cor_do_texto_dos_controles_vem_dos_tokens_testados(self) -> None:
+        for regra in (
+            ".btn.active, .mini-btn.active, .tf-btn.active { color: var(--on-fill); background: var(--fill);",
+            ".pos { color: var(--bull); }", ".neg { color: var(--bear); }",
+            ".gate-ok, .b3-badge.isento { color: var(--bull); background: var(--ok-bg); }",
+            ".gate-fail { color: var(--bear); background: var(--bad-bg); }",
+            ".b3-badge { color: var(--accent); background: var(--sel-bg); }",
+            "select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--accent); }",
+        ):
+            self.assertIn(regra, CSS)
+
+    def test_series_do_grafico_aparecem_nos_dois_temas(self) -> None:
+        for tema, t in TEMAS.items():
+            for serie in ("serie", "cdi", "amber", "purple", "sky"):
+                self.assertGreaterEqual(_contraste(t[serie], t["panel"]), 3, f"{tema}: {serie}")
+
+    def test_poucos_tamanhos_de_letra_e_nenhum_miudo(self) -> None:
+        escala = {k: v for k, v in ESCURO.items() if re.fullmatch(r"t\d", k)}
+        self.assertLessEqual(len(escala), 6)
+        self.assertGreaterEqual(min(float(v.removesuffix("px")) for v in escala.values()), 13)
+        for valor in re.findall(r"font(?:-size)?:\s*([^;}\"]+)", CSS + HTML[:HTML.index("const EMBEDDED_DATA")].split("</style>")[1]):
+            self.assertRegex(valor, r"^(var\(--t\d\)|inherit)$")
+
+    def test_cores_so_nos_tokens(self) -> None:
+        fora = re.sub(r"(?ms)^(:root|body\.light-theme) \{.*?\}", "", CSS)
+        self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|rgba?\(", fora), [])
+        self.assertEqual(re.findall(r"'#[0-9a-fA-F]{6}'|rgba?\(\d", JS), [])
+
+    def test_fontes_citadas_sao_carregadas(self) -> None:
+        link = re.search(r'fonts\.googleapis\.com/css2\?([^"]+)"', HTML).group(1).replace("+", " ")
+        for fonte in set(re.findall(r"'([A-Z][\w ]+)'", " ".join(re.findall(r"font-family:([^;}]+)|--fonte:([^;]+)", CSS)[0]))):
+            self.assertIn(f"family={fonte}:", link)
+        self.assertNotIn("JetBrains", HTML)
+
+    def test_movimento_reduzido_e_foco_visivel(self) -> None:
+        self.assertIn("@media (prefers-reduced-motion: reduce)", CSS)
+        self.assertRegex(CSS, r":focus-visible \{ outline:")
+
+
+class TestEntendimento(unittest.TestCase):
+    def test_nada_de_sigla_solta_nos_precos_do_dia(self) -> None:
+        for nome in ("Abertura", "Máxima", "Mínima", "Fechamento"):
+            self.assertIn(f"<span>{nome}</span>", HTML)
+
+    def test_explicacao_nao_depende_do_mouse(self) -> None:
+        self.assertNotIn('class="tip"', HTML)
+
+    def test_cada_estrategia_tem_explicacao(self) -> None:
+        select = re.search(r'(?s)<select id="strategySelect".*?</select>', HTML).group(0)
+        textos = re.search(r"(?ms)^const ESTRATEGIA_TEXTO = \{(.*?)^\};", HTML).group(1)
+        for valor in re.findall(r'<option value="(\w+)"', select):
+            self.assertRegex(textos, rf"(?m)^  {valor}: '[^']{{40,}}'")
+
+    def _resposta(self, estrategia: float, cdi: float, segurar: float) -> dict:
+        d = json.dumps({"estrategia": estrategia, "cdi": cdi, "segurar": segurar})
+        return _rodar_js(["respostaCdi"], f"return respostaCdi({d});")
+
+    def test_resposta_compara_com_o_cdi_depois_do_imposto(self) -> None:
+        self.assertEqual(self._resposta(21.33, 25.74, -56.91)["titulo"], "A estratégia rendeu menos que o CDI")
+        self.assertEqual(self._resposta(30, 25.74, 80)["titulo"], "A estratégia rendeu mais que o CDI")
+        self.assertEqual(self._resposta(25.77, 25.74, 80)["titulo"], "A estratégia empatou com o CDI")
+        self.assertEqual(self._resposta(-3, 25.74, 80)["titulo"], "A estratégia perdeu dinheiro")
+        corpo = re.search(r"(?ms)^function renderResposta\(.*?^\}$", HTML).group(0)
+        for campo in ("m.retLiq", "m.cdiLiq", "m.bhLiq"):
+            self.assertIn(campo, corpo)
+
+    def test_barras_comecam_do_zero_e_a_maior_ocupa_tudo(self) -> None:
+        r = self._resposta(20, 25, -50)["larguras"]
+        self.assertAlmostEqual(r["cdi"], 100)
+        self.assertAlmostEqual(r["estrategia"], 96)
+        self.assertAlmostEqual(r["segurar"], 40)
+
+    def test_resposta_vem_antes_do_grafico(self) -> None:
+        self.assertLess(HTML.index('id="plainVerdict"'), HTML.index('id="mainCanvas"'))
+        self.assertLess(HTML.index('id="mainCanvas"'), HTML.index('class="mkt-strip"'))
+
+
+if __name__ == "__main__":
+    unittest.main()

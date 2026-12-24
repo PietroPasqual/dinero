@@ -88,7 +88,7 @@ class TestPeriodoENumeros(unittest.TestCase):
         self.assertIn("dataBr(", _funcao("updateHud"))
         self.assertIn("dataBr(", _funcao("renderAll"))
         self.assertNotIn("fillText(dates[idx]", HTML)
-        self.assertIn("m.maxDdDate ? dataBr(m.maxDdDate)", HTML)
+        self.assertIn("m.maxDdDate ? `Em ${dataBr(m.maxDdDate)}", HTML)
 
     def test_carteiras_acompanham_o_capital(self) -> None:
         trecho = HTML[HTML.index("getElementById('capSlider').addEventListener"):HTML.index("getElementById('feeSlider').addEventListener")]

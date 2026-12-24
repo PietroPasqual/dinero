@@ -32,9 +32,6 @@ class TestTutorial(unittest.TestCase):
         total = len(re.findall(r"\btitle:", PASSOS))
         self.assertIn(f'id="tutCounter" class="mono" style="color:var(--muted);">1 / {total}<', HTML)
 
-    def test_botao_principal_e_legivel_no_tema_claro(self) -> None:
-        self.assertRegex(HTML, r"body\.light-theme \.btn\.active[^{]*\{ background:#174a78; color:#fff;")
-
     def test_teclado_comeca_no_tutorial_e_a_busca_nao_abre_atras(self) -> None:
         abrir = re.search(r"(?ms)^function abrirTutorial\(.*?^\}$", HTML).group(0)
         self.assertIn("nextTutBtn').focus()", abrir)
@@ -49,13 +46,6 @@ class TestTutorial(unittest.TestCase):
         busca = re.search(r"(?ms)^function renderCmdList\(.*?^\}$", HTML).group(0)
         self.assertIn("semAcento(query", busca)
         self.assertIn("semAcento(e.label)", busca)
-
-    def test_botao_comum_continua_legivel_com_o_mouse_em_cima_no_tema_claro(self) -> None:
-        self.assertLess(HTML.index("body.light-theme .btn:hover, body.light-theme select:hover {"), HTML.index("body.light-theme .btn.active,"))
-        self.assertIn("body.light-theme .pill:not(.active):hover { color:#17253a; }", HTML)
-        azul = re.search(r"(?m)^body\.light-theme \.btn\.active,.*$", HTML).group(0)
-        for classe in ("cdi-on", "cdi-off", "btn-tut"):  # sem o .btn, o :hover acima venceria a cor azul
-            self.assertIn(f"body.light-theme .btn.{classe}", azul)
 
     def test_busca_por_risco_encontra_o_limite(self) -> None:
         self.assertIn("limite de risco", re.search(r"(?ms)^function buildCmdEntries\(.*?^\}$", HTML).group(0))
