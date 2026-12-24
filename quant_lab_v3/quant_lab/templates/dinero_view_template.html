@@ -1839,7 +1839,7 @@ function lerCsv(texto) {
   const iT = cab.findIndex(x => x.includes('time') || x.includes('data') || x.includes('date'));
 
   const cruas = linhas.slice(1).map(partes).filter(x => iT < 0 || x[iT])
-    .map(x => ({ sobra: x.length > cab.length, t: iT < 0 ? '' : x[iT], v: idx.map(k => (x[k] || '').replace(/R\$|\s/g, '')) }));
+    .map(x => ({ sobra: sep === ',' && x.slice(cab.length).filter(Boolean).length > 2, t: iT < 0 ? '' : x[iT], v: idx.map(k => (x[k] || '').replace(/R\$|\s/g, '')) }));
   // O jeito de escrever os números é decidido pelo arquivo todo: sozinho, "1.234" tanto pode ser mil quanto um.
   const precos = cruas.flatMap(x => x.v).filter(x => /\d/.test(x));
   const algum = re => precos.some(x => re.test(x)), todos = re => precos.every(x => re.test(x));
@@ -1850,7 +1850,7 @@ function lerCsv(texto) {
 
   const barras = cruas.map(x => ({ ...x, v: x.v.map(numero) })).filter(x => x.v.every(n => Number.isFinite(n) && n > 0));
   if (barras.length < 30) return poucas;
-  // Campo a mais e preço fora da faixa do dia: vírgula decimal sem aspas num arquivo separado por vírgula.
+  // Três ou mais campos preenchidos a mais e preço fora da faixa do dia: vírgula decimal sem aspas num arquivo separado por vírgula.
   const foraDaFaixa = barras.filter(({ sobra, v: [o, h, l, c] }) => sobra && (Math.max(o, c) > h || Math.min(o, c) < l)).length;
   if (foraDaFaixa > barras.length / 2) return { erro: 'Erro: na maioria das linhas a abertura ou o fechamento está fora do intervalo entre a mínima e a máxima. Confira se os números com vírgula estão entre aspas.' };
   let datas = datasIso(barras.map(x => x.t));

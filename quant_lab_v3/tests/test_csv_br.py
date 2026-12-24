@@ -87,8 +87,17 @@ class TestCsvBr(unittest.TestCase):
     def test_fechamento_ajustado_ou_arredondado_e_aceito(self) -> None:
         # Ajuste por proventos e arredondamento deixam o fechamento fora da faixa do dia sem que o arquivo esteja errado.
         for linha in ("20.50,20.90,20.10,18.7345", "20.0000,20.00,20.00,20.0049"):
-            r = _ler(_csv("date,open,high,low,close", lambda d, i: f"{d},{linha}"))
-            self.assertEqual((len(r["c"]), r["c"][0]), (30, float(linha.split(",")[3])))
+            for fim in ("", ",", ", ,,", ",1,234,567"):
+                titulo = "date,open,high,low,close" + (",volume" if "567" in fim else "")
+                r = _ler(_csv(titulo, lambda d, i: f"{d},{linha}{fim}"))
+                self.assertEqual((len(r.get("c", [])), r.get("c", [0])[0]), (30, float(linha.split(",")[3])), linha + fim)
+        r = _ler(_csv("Data;Abertura;Máxima;Mínima;Fechamento", lambda d, i: f"{d:%d/%m/%Y};20,50;20,90;20,10;18,73;"))
+        self.assertEqual((len(r.get("c", [])), r.get("c", [0])[0]), (30, 18.73))
+
+    def test_virgula_sem_aspas_e_recusada_com_ou_sem_volume(self) -> None:
+        for titulo, linha in (("Data,Abertura,Máxima,Mínima,Fechamento,Volume", "97,71,98,90,96,10,97,49,1500"),
+                              ("date,open,high,low,close", "5,53,5,60,5,48,5,57")):
+            self.assertIn("fora do intervalo", _ler(_csv(titulo, lambda d, i: f"{d},{linha}")).get("erro", ""), titulo)
 
     def test_texto_do_arquivo_em_varios_formatos(self) -> None:
         texto = "Data;Máxima\n1;2"
