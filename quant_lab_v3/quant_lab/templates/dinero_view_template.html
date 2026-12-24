@@ -222,6 +222,11 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .kpi-label { font-size: var(--t1); color: var(--muted); }
 .kpi-val.frase { font-size: var(--t2); }
 .parada { padding: var(--e3); background: var(--panel-2); border-radius: var(--raio-controle); }
+.eventos { padding: 0 var(--e4); }
+.eventos .chart-meta { padding: 0; }
+.eventos summary { display: inline-block; min-height: 24px; padding: var(--e2) 0; color: var(--accent); cursor: pointer; }
+.eventos ol { display: grid; gap: var(--e2); margin: 0 0 var(--e2); padding-left: var(--e4); }
+.eventos a { color: var(--accent); }
 .parada .kpi-sub { margin-top: var(--e1); font-size: var(--t2); color: var(--text); }
 .dom-bar { display: flex; gap: 2px; height: 12px; margin: var(--e3) 0 var(--e1); }
 .dom-cdi, .dom-risk { border-radius: 4px; }
@@ -262,6 +267,10 @@ input[type="range"] { width: 100%; height: 28px; margin: 0; accent-color: var(--
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e3); margin-bottom: var(--e3); }
 .field-lbl { display: block; margin-bottom: var(--e1); font-size: var(--t1); color: var(--muted); }
 .field-in { width: 100%; min-width: 0; min-height: 44px; font-size: var(--t3); }
+.compras { margin-bottom: var(--e4); }
+.compras tbody th { overflow-wrap: anywhere; }
+.compras td { white-space: nowrap; }
+.compras .mini-btn { margin-top: var(--e1); }
 .aporte-actions { display: flex; gap: var(--e2); margin: var(--e3) 0 var(--e4); }
 .aporte-actions .btn { flex: 1; min-height: 44px; }
 .port-list { display: grid; }
@@ -361,7 +370,8 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
   .pill, .mini-btn, .mais-camadas > summary { min-height: 44px; }
   .pill { flex: none; }
   .pane-main canvas { height: clamp(290px, 46vh, 380px); }
-  .tab-panel { padding: var(--e4) var(--e3); }
+  .tab-panel, .info-dialog-content { padding: var(--e4) var(--e3); }
+  .info-dialog-content th, .info-dialog-content td { padding-left: 2px; padding-right: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; scroll-behavior: auto !important; }
@@ -385,14 +395,18 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
       </label>
       <label class="escolha">Estratégia
         <select id="strategySelect">
-          <option value="vol_target_cdi_br">BR · Vol-Target CDI</option>
-          <option value="dual_momentum_cdi_br">BR · Dual Momentum Hurdle CDI</option>
-          <option value="core_satelite_br">BR · Core-Satélite 80/20</option>
-          <option value="cppi_piso_cdi_br">BR · CPPI Piso 92% Selic</option>
-          <option value="reversao_cdi_br">BR · Reversão Z-Score CDI</option>
-          <option value="media_longa_spot">Clássica · Média Longa 200</option>
-          <option value="momentum_banda_spot">Clássica · Momentum ±1%</option>
-          <option value="donchian_long_only_spot">Clássica · Donchian Long-Only</option>
+          <optgroup label="Dividem o dinheiro com o CDI">
+            <option value="vol_target_cdi_br">Freio na oscilação (Vol-Target)</option>
+            <option value="dual_momentum_cdi_br">Só entra se vencer o CDI (Dual Momentum)</option>
+            <option value="core_satelite_br">Até 20% no ativo (Core-Satélite)</option>
+            <option value="cppi_piso_cdi_br">Tenta limitar a queda (CPPI)</option>
+            <option value="reversao_cdi_br">Compra depois da queda (Reversão)</option>
+          </optgroup>
+          <optgroup label="Tudo no ativo ou tudo no CDI">
+            <option value="media_longa_spot">Acima da média de 200 dias (Média Longa)</option>
+            <option value="momentum_banda_spot">Mais caro que há 180 dias (Momentum)</option>
+            <option value="donchian_long_only_spot">Passou do topo de 20 dias (Donchian)</option>
+          </optgroup>
         </select>
       </label>
     </div>
@@ -457,6 +471,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <button class="pill active" data-ov="signals" type="button"><span class="legend-dot" style="background:var(--serie)"></span>Compras, vendas e tempo investido</button>
           <button class="pill active" data-ov="ema20" type="button"><span class="legend-dot" style="background:var(--sky)"></span>Média de 20 dias</button>
           <button class="pill active" data-ov="ema100" type="button"><span class="legend-dot" style="background:var(--purple)"></span>Média de 100 dias</button>
+          <button class="pill active" data-ov="eventos" type="button">Datas importantes</button>
           <details class="mais-camadas">
             <summary>Mais opções do gráfico</summary>
             <div>
@@ -478,6 +493,11 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <div class="hud-item total"><span>Total na simulação</span><strong id="hudEq">—</strong></div>
         </div>
         <canvas id="mainCanvas" role="img" aria-label="Gráfico de preços" aria-describedby="chartPeriod"></canvas>
+        <details id="eventosLista" class="eventos" open hidden>
+          <summary>O que aconteceu nas datas marcadas</summary>
+          <ol></ol>
+          <p class="chart-meta">São dias de grande variação com notícia publicada. Acontecer no mesmo dia não prova que um causou o outro.</p>
+        </details>
         <dl id="riskLevels" class="chart-values" aria-label="Níveis de risco no último dia visível" hidden></dl>
         <div class="chart-controls">
           <div class="chart-control-group" role="group" aria-label="Tipo de gráfico e arquivos">
@@ -590,6 +610,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           </tbody>
         </table>
         <dl class="linhas">
+          <div><dt>Ganho acima da inflação, depois do imposto</dt><dd class="kpi-val" id="kpiReal">—</dd><small id="kpiRealTxt">—</small></div>
           <div><dt>Diferença para o CDI, antes do imposto</dt><dd class="kpi-val" id="kpiExcess">—</dd><small id="kpiPctCdi">—</small></div>
           <div><dt>Em quantas metades do período venceu o CDI</dt><dd class="kpi-val" id="kpiConstancia">—</dd><small id="kpiConstanciaTxt">—</small></div>
         </dl>
@@ -636,7 +657,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
             <input id="feeSlider" type="range" aria-label="Taxa por operação" min="0" max="0.50" step="0.01" value="0.15">
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>Máximo investido (estratégias BR)</span><span id="maxWLabel">50%</span></div>
+            <div class="slider-head"><span>Máximo investido (nas que dividem com o CDI)</span><span id="maxWLabel">50%</span></div>
             <input id="maxWSlider" type="range" aria-label="Peso máximo no ativo" min="10" max="100" step="5" value="50">
           </div>
           <button id="cdiToggle" class="btn" type="button" aria-pressed="true">Dinheiro parado rende Selic: sim</button>
@@ -644,7 +665,12 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
       </div>
 
       <div id="aporteTab" tabindex="-1" class="tab-panel">
-        <h2 class="section-title">Acompanhar uma compra minha</h2>
+        <h2 class="section-title">Acompanhar as minhas compras</h2>
+        <p class="section-nota">Adicione cada compra que você fez, de qualquer ativo do painel. A lista fica só neste navegador.</p>
+        <div style="margin-bottom:var(--e3);">
+          <label class="field-lbl" for="aporteAtivo">O que você comprou</label>
+          <select id="aporteAtivo" class="field-in"></select>
+        </div>
         <div class="form-row">
           <div>
             <label class="field-lbl" for="aporteDate">Data da compra</label>
@@ -660,11 +686,16 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <input id="aportePreco" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1e-08" data-max="1000000000" placeholder="Vazio: fechamento do dia">
         </div>
         <div class="aporte-actions">
-          <button id="applyAporteBtn" class="btn active" type="button">Calcular</button>
-          <button id="clearAporteBtn" class="btn" type="button">Limpar</button>
+          <button id="applyAporteBtn" class="btn active" type="button">Adicionar compra</button>
+          <button id="clearAporteBtn" class="btn" type="button">Apagar todas</button>
         </div>
 
-        <h2 class="section-title">Desde a compra</h2>
+        <table id="comprasTabela" class="quadro compras" hidden>
+          <thead><tr><th>Compra</th><th>Vale hoje</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <h2 class="section-title">Tudo somado</h2>
         <div class="kpi-grid">
           <div class="kpi">
             <div class="kpi-label">Vale hoje</div>
@@ -696,9 +727,14 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
             <div class="kpi-val" id="apCdiLiq">—</div>
             <div class="kpi-sub" id="apDiffLiq">—</div>
           </div>
+          <div class="kpi" style="grid-column:1/-1;">
+            <div class="kpi-label">Ganho acima da inflação, se vender hoje</div>
+            <div class="kpi-val" id="apReal">—</div>
+            <div class="kpi-sub" id="apRealSub">—</div>
+          </div>
         </div>
-        <div id="apNote" class="port-desc" style="margin-top:var(--e3);overflow-wrap:anywhere;">
-          Escolha no topo o ativo que você comprou, preencha a data e o valor e toque em <strong>Calcular</strong>. O gráfico passa a começar na sua compra, e os números acima comparam o resultado com o CDI.
+        <div id="apNote" class="port-desc" aria-live="polite" style="margin-top:var(--e3);overflow-wrap:anywhere;">
+          Preencha o ativo, a data e o valor e toque em <strong>Adicionar compra</strong>. Os números acima somam tudo e comparam com o CDI.
         </div>
       </div>
 
@@ -821,7 +857,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
     <h2 id="longoTitulo" tabindex="-1" autofocus style="outline:none;">E no longo prazo?</h2>
     <p>Carteiras simples e paradas, ajustadas uma vez por ano, contra deixar tudo no CDI. Ações dos EUA e ouro estão em reais.</p>
     <div id="longoResultado"></div>
-    <p>“Venceu o CDI em 5 anos” é a parte dos períodos de 5 anos em que a carteira rendeu mais. Esses períodos se sobrepõem, então valem como poucas provas, não como centenas.</p>
+    <p>“Acima da inflação” é o ganho por ano que sobra depois do IPCA, do IBGE. “Venceu o CDI em 5 anos” é a parte dos períodos de 5 anos em que a carteira rendeu mais. Esses períodos se sobrepõem, então valem como poucas provas, não como centenas.</p>
     <p>A conta desconta um custo aproximado dos ETFs, mas não o imposto. A pior queda usa o fim de cada mês; no dia a dia foi maior.</p>
     <p>É estudo do passado, não é recomendação de investimento. As carteiras foram escolhidas por nós, já conhecendo a história, e o futuro pode ser diferente.</p>
     <button id="longoFechar" class="btn" type="button">Fechar</button>
@@ -884,8 +920,8 @@ const state = {
   allocMode: 'alloc',
   chartType: 'candles',
   forecastHorizon: 30,
-  myAporte: null, // { active, date, amount, customPrice, asset, csv, idx }
-  overlays: { ema20: true, ema100: true, bb: false, donchian: false, signals: true, riskwall: false, volcone: false },
+  compras: [], // { asset, date, amount, customPrice, csv }
+  overlays: { ema20: true, ema100: true, bb: false, donchian: false, signals: true, eventos: true, riskwall: false, volcone: false },
   viewStart: 0,
   viewEnd: EMBEDDED_DATA.dates.length,
   hoverIdx: -1,
@@ -893,6 +929,7 @@ const state = {
 };
 
 let computed = null;
+let carteira = null; // resultado das suas compras
 
 // ── Indicators (strictly causal) ──────────────────────────────────
 function calcEMA(arr, period) {
@@ -1071,7 +1108,10 @@ function quandoCaiu(queda, dia) {
   if (!(queda < 0)) return 'Sem queda no período';
   return `${/^\d{4}-/.test(dia) ? 'Em' : 'Na barra'} ${dataBr(dia)}, contando do ponto mais alto até ali`;
 }
-const nomeEstrategia = texto => texto.replace(/^BR · |^Clássica · /, '');
+// Na lista vai o nome simples com o técnico entre parênteses; no resto da página, só o simples.
+function nomeEstrategia(texto) {
+  return texto.replace(/ \([^()]*\)$/, '');
+}
 function cor(nome) {
   return getComputedStyle(document.body).getPropertyValue('--' + nome).trim();
 }
@@ -1209,17 +1249,20 @@ function runStrategyWeights(name, ohlc, maxW, barrasAno = 365) {
 }
 
 // ── Backtest & Indicator Computation ──────────────────────────────
-function getActiveSeries() {
-  if (state.asset === 'CUSTOM' && state.customAsset) return state.customAsset;
-  if (EMBEDDED_DATA.extraAssets && EMBEDDED_DATA.extraAssets[state.asset]) {
-    return EMBEDDED_DATA.extraAssets[state.asset];
+function serieDoAtivo(asset) {
+  if (asset === 'CUSTOM' && state.customAsset) return state.customAsset;
+  if (EMBEDDED_DATA.extraAssets && EMBEDDED_DATA.extraAssets[asset]) {
+    return EMBEDDED_DATA.extraAssets[asset];
   }
   return {
     dates: EMBEDDED_DATA.dates,
     selic: EMBEDDED_DATA.selic,
-    ohlc: EMBEDDED_DATA[state.asset],
-    decimals: state.asset === 'USDTBRL' ? 4 : 0,
+    ohlc: EMBEDDED_DATA[asset],
+    decimals: asset === 'USDTBRL' ? 4 : 0,
   };
+}
+function getActiveSeries() {
+  return serieDoAtivo(state.asset);
 }
 
 
@@ -1548,7 +1591,7 @@ function tabelaLongoPrazo(d) {
     d.carteiras.map(c => `<tr><td>${c.nome}</td>${linha(c).map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const vezes = x => x == null ? '—' : `${x}%`;
   return `<h3>De ${ano(d.desde)} a ${ano(d.ate)}</h3>
-    ${tabela(['Carteira', 'Ao ano', 'Pior queda', 'Venceu o CDI em 5 anos'], c => [n(c.anual), c.queda ? fmtPct(c.queda, 0) : '0%', vezes(c.venceu5)])}
+    ${tabela(['Carteira', 'Ao ano', 'Acima da inflação', 'Pior queda', 'Venceu o CDI em 5 anos'], c => [n(c.anual), n(c.real), c.queda ? fmtPct(c.queda, 0) : '0%', vezes(c.venceu5)])}
     <h3>O resultado muda com a época (ao ano)</h3>
     ${tabela(['Carteira', ...d.periodos.map(p => `${ano(p[0])} a ${ano(p[1])}`)], c => c.periodos.map(n))}`;
 }
@@ -1628,6 +1671,7 @@ function recompute() {
   computed = {
     dates, selic, ohlc, decimals, pos, eq, cdiEq, bhEq, dd,
     ema20, ema100, sma20, std20, atr14, donHi, donLo,
+    eventos: eventosDoAtivo(EMBEDDED_DATA.eventos, state.asset, dates, ohlc.c),
     metrics: {
       retPct, finalCap: eq[n - 1], cdiPct, bhPct, maxDd, maxDdDate: dates[maxDdIdx], sharpeCdi, sortinoCdi,
       excessCdi: retPct - cdiPct,
@@ -1642,6 +1686,7 @@ function recompute() {
   computeAporteMetrics();
   renderGatesPanel();
   renderComparisonTable();
+  renderEventos();
   renderAll();
   renderProjection();
 }
@@ -1679,11 +1724,36 @@ function constancia(eq, cdi, pos = eq) {
   const investiu = [pos.slice(0, meio), pos.slice(meio, n - 1)].map(p => p.some(v => v > 0));
   return { investiu, metades: [dif(0, meio), dif(meio, n - 1)], semMelhores: (eq[n - 1] / eq[0] / melhores - cdi[n - 1] / cdi[0]) * 100 };
 }
+// Nível dos preços no fim do dia: o índice do IPCA, repartido pelos dias do mês.
+// Mês ainda sem IPCA usa a média dos últimos 12 meses, por no máximo 3 meses.
+function nivelIpca(ipca, data) {
+  const [ano, mes, dia] = data.split('-').map(Number), n = ano * 12 + mes - 1;
+  const indice = k => ipca.indice[`${Math.floor(k / 12)}-${String(k % 12 + 1).padStart(2, '0')}`];
+  const parte = dia / new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  if (indice(n - 1) && indice(n)) return { valor: indice(n - 1) * Math.pow(indice(n) / indice(n - 1), parte), estimado: false };
+  const [ua, um] = ipca.ate.split('-').map(Number), ultimo = ua * 12 + um - 1;
+  if (n <= ultimo || n - ultimo > 3 || !indice(ultimo - 12)) return null;
+  return { valor: indice(ultimo) * Math.pow(indice(ultimo) / indice(ultimo - 12), (n - ultimo - 1 + parte) / 12), estimado: true };
+}
+function inflacaoEntre(ipca, de, ate) {
+  if (!ipca || ![de, ate].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d))) return null;
+  const a = nivelIpca(ipca, de), b = nivelIpca(ipca, ate);
+  return a && b ? { pct: (b.valor / a.valor - 1) * 100, estimada: a.estimado || b.estimado } : null;
+}
+function ganhoReal(pct, inflacaoPct) {
+  return ((1 + pct / 100) / (1 + inflacaoPct / 100) - 1) * 100;
+}
+function fraseInflacao(inflacao, estrategia, cdi) {
+  if (!inflacao) return '';
+  const n = v => `${Math.abs(v).toFixed(1).replace('.', ',')}%`;
+  const fez = v => (Math.abs(v) < 0.05 ? 'empatou' : `${v > 0 ? 'ganhou' : 'perdeu'} ${n(v)}`);
+  return `Os preços ${inflacao.pct < 0 ? 'caíram' : 'subiram'} ${n(inflacao.pct)} no período (IPCA${inflacao.estimada ? ', com os últimos dias estimados' : ''}). Descontada a inflação, a estratégia ${fez(ganhoReal(estrategia, inflacao.pct))} e o CDI ${fez(ganhoReal(cdi, inflacao.pct))}.`;
+}
 function fraseConstancia(c, emBarras) {
   if (!c) return { valor: '—', texto: 'São poucos dias para dizer.' };
   const pp = v => (Math.abs(v) < 0.05 ? '0,0 p.p.' : `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')} p.p.`);
   const parada = c.investiu ? c.investiu.indexOf(false) : -1;
-  const semInvestir = parada < 0 ? '' : ` Na ${parada ? 'segunda' : 'primeira'} metade, ela não investiu no ativo.`;
+  const semInvestir = parada < 0 ? '' : c.investiu.every(v => !v) ? ' Ela não investiu no ativo em nenhuma das metades.' : ` Na ${parada ? 'segunda' : 'primeira'} metade, ela não investiu no ativo.`;
   return {
     valor: `${c.metades.filter(v => v >= 0.05).length} de 2`,
     texto: `Contra o CDI, antes do imposto: ${pp(c.metades[0])} na primeira metade e ${pp(c.metades[1])} na segunda.${semInvestir} Se ${emBarras ? 'nas 5 melhores barras' : 'nos 5 melhores dias'} tivesse rendido só o CDI, a diferença total seria de ${pp(c.semMelhores)}`,
@@ -1781,6 +1851,8 @@ function renderResposta() {
   const nome = nomeEstrategia(document.getElementById('strategySelect').selectedOptions[0].textContent);
   const st = statusGates((EMBEDDED_DATA.gatesByKey || {})[`${state.asset}|${state.strategy}`]);
   const { aviso } = getActiveSeries();
+  const inflacao = inflacaoEntre(EMBEDDED_DATA.ipca, dates[0], dates.at(-1));
+  const real = fraseInflacao(inflacao, pct.estrategia, pct.cdi);
   const cuidado = avisoPassado(pct.estrategia, pct.cdi, m.constancia);
   const t = document.getElementById('respostaTitulo');
   if (t.textContent !== titulo) t.textContent = titulo;
@@ -1794,6 +1866,7 @@ function renderResposta() {
       <span class="regua-trilho"><span class="regua-barra" style="width:${larguras[chave].toFixed(2)}%;background:var(--${tom})"></span><span class="regua-marco" style="left:calc(${larguras.cdi.toFixed(2)}% - 2px)"></span></span>
       <span class="regua-valor"><strong>${fmtBRL(state.capital * (1 + pct[chave] / 100), 0)}</strong><span class="${pct[chave] >= 0 ? 'pos' : 'neg'}">${fmtPct(pct[chave], 1)}</span></span>
     </div>`).join('') + '<p class="regua-nota">O traço vertical marca o CDI: a barra da estratégia precisa passar dele.</p>'
+    + (real ? `<p>${real}</p>` : '')
     + (cuidado ? `<p class="regua-aviso">${cuidado}</p>` : '')
     + (aviso ? `<p class="regua-nota">${aviso}</p>` : '');
   const selo = document.getElementById('verdictStatus');
@@ -1825,6 +1898,12 @@ function updateSidebarKPIs() {
   const constante = fraseConstancia(m.constancia, state.asset === 'CUSTOM');
   set('kpiConstancia', constante.valor);
   set('kpiConstanciaTxt', constante.texto);
+  const inflacao = inflacaoEntre(EMBEDDED_DATA.ipca, computed.dates[0], computed.dates.at(-1));
+  const real = v => ganhoReal(v, inflacao.pct);
+  set('kpiReal', inflacao ? fmtPct(real(m.retLiq), 1) : '—', 'kpi-val' + (inflacao ? (real(m.retLiq) >= 0 ? ' pos' : ' neg') : ''));
+  set('kpiRealTxt', inflacao
+    ? `CDI: ${fmtPct(real(m.cdiLiq), 1)}. Só comprar e segurar: ${fmtPct(real(m.bhLiq), 1)}. Inflação no período: ${virg(inflacao.pct, 1)}% (IPCA, do IBGE).${inflacao.estimada ? ` Depois de ${EMBEDDED_DATA.ipca.ate.split('-').reverse().join('/')}, usa a média dos últimos 12 meses.` : ''}`
+    : 'Sem IPCA para as datas deste ativo.');
   const volta = quandoVoltou(computed.dd, computed.dates);
   set('kpiDdDia', quandoCaiu(m.maxDd, m.maxDdDate) + (volta && '.' + volta));
   set('kpiSharpe', virg(m.sharpeCdi, 2));
@@ -2161,6 +2240,30 @@ function renderMainPane() {
     }
   }
 
+  if (state.overlays.eventos) {
+    ctx.save();
+    ctx.font = `600 12px ${cor('fonte')}`;
+    ctx.textAlign = 'center';
+    let anterior = -Infinity, linha = 0;
+    for (const e of computed.eventos) {
+      if (e.i < start || e.i >= end) continue;
+      const x = PAD_L + (e.i - start + 0.5) * step;
+      linha = x - anterior < 22 ? linha + 1 : 0; // números vizinhos descem um degrau
+      anterior = x;
+      const y = h - PAD_B - 12 - linha * 22;
+      ctx.strokeStyle = cor('muted');
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(x, PAD_T); ctx.lineTo(x, h - PAD_B); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = cor('panel');
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = cor('text');
+      ctx.fillText(e.n, x, y + 4);
+    }
+    ctx.restore();
+  }
+
   const riskLegend = document.getElementById('riskLevels');
   riskLegend.hidden = !state.overlays.riskwall || end < 2;
   if (!riskLegend.hidden) {
@@ -2185,31 +2288,32 @@ function renderMainPane() {
     setChartValues(riskLegend, levels, decimals);
   }
 
-  // Marcador visual do Meu Aporte (Data/Hora de entrada + preço médio)
-  if (state.myAporte && state.myAporte.active && state.myAporte.idx >= 0) {
-    const aIdx = state.myAporte.idx;
-    const entryP = state.myAporte.entryPrice;
+  // Suas compras deste ativo: uma linha por data e o preço médio.
+  const minhas = carteira && carteira.porAtivo[state.asset];
+  if (minhas) {
     ctx.save();
-    if (aIdx >= start && aIdx < end) {
-      const ax = PAD_L + (aIdx - start + 0.5) * step;
-      ctx.strokeStyle = cor('amber');
+    ctx.strokeStyle = cor('amber');
+    ctx.font = `12px ${cor('fonte')}`;
+    ctx.textAlign = 'left';
+    let livre = -Infinity;
+    for (const { idx, data } of minhas.entradas) {
+      if (idx < start || idx >= end) continue;
+      const ax = PAD_L + (idx - start + 0.5) * step;
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(ax, PAD_T); ctx.lineTo(ax, h - PAD_B); ctx.stroke();
-      ctx.setLineDash([]);
-      const lbl = `Sua compra ${dataBr(state.myAporte.date)}`;
-      ctx.font = `12px ${cor('fonte')}`;
+      const lbl = `Sua compra ${dataBr(data)}`;
       const tw = ctx.measureText(lbl).width + 10;
       const bx = Math.min(PAD_L + plotW - tw - 2, Math.max(PAD_L + 2, ax + 4));
+      if (bx < livre) continue; // sem espaço para o texto: fica só a linha
+      livre = bx + tw + 4;
       ctx.fillStyle = cor('aviso-bg');
       ctx.fillRect(bx, PAD_T + 22, tw, 16);
       ctx.fillStyle = cor('aviso');
-      ctx.textAlign = 'left';
       ctx.fillText(lbl, bx + 5, PAD_T + 33);
     }
-    if (entryP >= minP && entryP <= maxP) {
-      const ey = yOf(entryP);
-      ctx.strokeStyle = cor('amber');
+    if (minhas.precoMedio >= minP && minhas.precoMedio <= maxP) {
+      const ey = yOf(minhas.precoMedio);
       ctx.lineWidth = 1.2;
       ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(PAD_L, ey); ctx.lineTo(PAD_L + plotW, ey); ctx.stroke();
@@ -2230,6 +2334,19 @@ function renderMainPane() {
   }
 
   drawCrosshair(ctx, h, start, end, plotW);
+}
+
+// Variação medida nos preços do painel, contra o fechamento anterior ao evento.
+function eventosDoAtivo(eventos, ativo, datas, precos) {
+  return (eventos || []).filter(e => e.ativos.includes(ativo)).map(e => {
+    const i = datas.indexOf(e.data), f = datas.indexOf(e.ate || e.data);
+    return i > 0 && f >= i ? { ...e, i, varia: (precos[f] / precos[i - 1] - 1) * 100 } : null;
+  }).filter(Boolean).map((e, k) => ({ ...e, n: k + 1 }));
+}
+function renderEventos() {
+  const caixa = document.getElementById('eventosLista'), lista = computed.eventos;
+  caixa.hidden = !state.overlays.eventos || !lista.length;
+  caixa.querySelector('ol').innerHTML = lista.map(e => `<li><strong>${dataBr(e.data)}${e.ate ? ` a ${dataBr(e.ate)}` : ''}: ${e.titulo}.</strong> <span class="${e.varia >= 0 ? 'pos' : 'neg'}">${fmtPct(e.varia, 1)}</span> neste ativo. ${e.texto} <a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.fonte}</a></li>`).join('');
 }
 
 function setChartValues(list, levels, decimals) {
@@ -2716,7 +2833,7 @@ const TUT_STEPS = [
   },
   {
     title: '5. Entenda o gráfico e use os seus dados',
-    body: 'O fundo azul marca quando a estratégia estava investida; quanto mais forte, maior a parte em risco. Em <strong>Meu Aporte</strong>, compare uma compra sua com o CDI. Em <strong>Abrir arquivo</strong>, abra um arquivo de preços seu; ele não sai do seu navegador.'
+    body: 'O fundo azul marca quando a estratégia estava investida; quanto mais forte, maior a parte em risco. Em <strong>Meu Aporte</strong>, some as suas compras e compare com o CDI e a inflação. Em <strong>Abrir arquivo</strong>, abra um arquivo de preços seu; ele não sai do seu navegador.'
   }
 ];
 let tutIdx = 0;
@@ -3233,27 +3350,114 @@ function entradaAporte(dates, alvo) {
   return { idx: dates.findIndex(d => d >= alvo), motivo: '' };
 }
 
-// Aporte guardado no navegador. Dado estragado é ignorado.
-function aporteSalvo(texto) {
-  let a;
-  try { a = JSON.parse(texto); } catch (_) { return null; }
-  if (!a || !a.active || typeof a.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return null;
+// Compras guardadas no navegador. Dado estragado é ignorado.
+function compraValida(a) {
+  if (!a || typeof a.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return null;
   if (!(a.amount >= 10 && a.amount <= 1e9)) return null;
   if (a.customPrice != null && !(a.customPrice > 0 && a.customPrice <= 1e9)) return null;
   if (a.asset === 'CUSTOM' && typeof a.csv !== 'string') return null;
   const soTexto = x => (typeof x === 'string' ? x : null);
-  return { active: true, date: a.date, amount: Number(a.amount), customPrice: a.customPrice == null ? null : Number(a.customPrice), asset: soTexto(a.asset), csv: soTexto(a.csv), idx: -1 };
+  return { asset: soTexto(a.asset), date: a.date, amount: Number(a.amount), customPrice: a.customPrice == null ? null : Number(a.customPrice), csv: soTexto(a.csv) };
+}
+function comprasSalvas(texto) {
+  let a;
+  try { a = JSON.parse(texto); } catch (_) { return []; }
+  const lista = a && Array.isArray(a.compras) ? a.compras : a && a.active ? [a] : []; // antes era uma compra só
+  return lista.map(compraValida).filter(Boolean);
+}
+function guardarCompras() {
+  try {
+    if (state.compras.length) localStorage.setItem('dinero_compras', JSON.stringify({ compras: state.compras }));
+    else localStorage.removeItem('dinero_compras');
+    localStorage.removeItem('dinero_my_aporte');
+  } catch (_) {}
 }
 
-// O preço pago só vale para o ativo da compra. Devolve o aviso quando a tela mostra outro.
-function outroAtivo(aporte, ativo, csv) {
-  if (!aporte.asset) return 'Seu aporte foi salvo sem o ativo. Escolha o ativo no topo da página e clique em “Calcular”.';
-  if (aporte.asset === 'CUSTOM') return ativo === 'CUSTOM' && aporte.csv === csv ? '' : `Seu aporte é do arquivo ${aporte.csv}. Abra esse arquivo na aba “Abrir arquivo” para ver os números.`;
-  return aporte.asset === ativo ? '' : `Seu aporte é em ${aporte.asset}. Escolha ${aporte.asset} no topo da página para ver os números.`;
+// Por que esta compra não entra na conta. Vazio quando o painel tem os preços do ativo.
+function compraSemSerie(compra, csvAberto) {
+  if (!compra.asset) return 'Foi salva sem o ativo. Remova e adicione de novo.';
+  if (compra.asset === 'CUSTOM') return csvAberto === compra.csv ? '' : `É do arquivo ${compra.csv}. Abra esse arquivo na aba “Abrir arquivo” para calcular.`;
+  return ['BTCBRL', 'USDTBRL'].includes(compra.asset) || Object.hasOwn(EMBEDDED_DATA.extraAssets || {}, compra.asset) ? '' : `O painel não tem preços de ${compra.asset}.`;
+}
+
+// Maior ganho sobre o dinheiro colocado e pior queda no caminho. A queda usa cotas: dinheiro novo não a esconde.
+function caminhoDasCompras(porAtivo) {
+  const ativos = Object.values(porAtivo).map(a => ({ ...a, i: -1, tem: 0, preco: 0 }));
+  const dias = [...new Set(ativos.flatMap(a => a.datas))].sort();
+  let cota = 1, pico = 1, piorQueda = 0, maiorGanho = 0, antes = 0, investido = 0;
+  for (const dia of dias) {
+    // Arquivo com várias barras no mesmo dia: anda uma barra de cada vez.
+    for (let andou = ativos.filter(a => a.datas[a.i + 1] === dia); andou.length; andou = ativos.filter(a => a.datas[a.i + 1] === dia)) {
+      andou.forEach(a => { a.preco = a.precos[++a.i]; });
+      const valor = ativos.reduce((t, a) => t + a.tem * a.preco, 0);
+      let novo = 0, comprado = 0;
+      for (const a of andou) {
+        for (const e of a.entradas) if (e.idx === a.i) { novo += e.amount; comprado += e.cotas * a.preco; a.tem += e.cotas; }
+      }
+      if (antes > 0) cota *= valor / antes;
+      if (novo > 0) cota *= (valor + comprado) / (valor + novo);
+      antes = valor + comprado;
+      investido += novo;
+      if (!(investido > 0)) continue;
+      pico = Math.max(pico, cota);
+      piorQueda = Math.min(piorQueda, (cota / pico - 1) * 100);
+      maiorGanho = Math.max(maiorGanho, (antes / investido - 1) * 100);
+    }
+  }
+  const limpo = v => (Math.abs(v) < 1e-9 ? 0 : v); // sobra de arredondamento
+  return { piorQueda: limpo(piorQueda), maiorGanho: limpo(maiorGanho) };
+}
+
+// Soma as compras. Cada uma é comparada com o CDI e com a inflação a partir da própria data.
+function calcularCompras(compras, { serieDe, motivoDe, regraDe, ipca }) {
+  const porAtivo = {};
+  const linhas = compras.map(c => {
+    const semSerie = motivoDe(c);
+    if (semSerie) return { motivo: semSerie };
+    const { dates, selic, ohlc } = serieDe(c.asset), n = dates.length;
+    const { idx, motivo } = entradaAporte(dates, c.date);
+    if (motivo) return { motivo };
+    const preco = c.customPrice || ohlc.c[idx], cotas = c.amount / preco;
+    const cdi = c.amount * selic.slice(idx + 1).reduce((f, x) => f * (1 + x), 1);
+    const cdiLiq = simularLiquido({
+      datas: dates.slice(idx), selic: selic.slice(idx), precos: [ohlc.c.slice(idx)],
+      pesos: [new Float64Array(n - idx)], regra: 'cripto', capital: c.amount, fee: 0,
+    });
+    const inflacao = inflacaoEntre(ipca, dates[idx], dates[n - 1]);
+    const a = porAtivo[c.asset] || (porAtivo[c.asset] = { datas: dates, precos: ohlc.c, investido: 0, cotas: 0, entradas: [] });
+    a.investido += c.amount;
+    a.cotas += cotas;
+    a.entradas.push({ idx, data: dates[idx], amount: c.amount, cotas });
+    return { motivo: '', idx, data: dates[idx], preco, fechamento: ohlc.c[idx], vale: c.amount * (ohlc.c[n - 1] / preco), cdi, cdiLiq, amount: c.amount, inflacao };
+  });
+  const feitas = linhas.filter(l => !l.motivo);
+  if (!feitas.length) return { linhas, total: null, porAtivo };
+  const soma = f => feitas.reduce((t, l) => t + f(l), 0);
+  // Vender tudo no mesmo mês: o imposto junta os ativos que seguem a mesma regra.
+  const vendas = {};
+  for (const [ativo, a] of Object.entries(porAtivo)) {
+    a.precoMedio = a.investido / a.cotas;
+    a.entradas.sort((x, y) => x.idx - y.idx);
+    const v = a.cotas * a.precos[a.precos.length - 1], ganho = v - a.investido, regra = regraDe(ativo);
+    const m = vendas[regra] || (vendas[regra] = { vendas: 0, ganhos: 0, saldo: 0 });
+    m.vendas += v; m.ganhos += Math.max(0, ganho); m.saldo += ganho;
+  }
+  const imposto = Object.entries(vendas).reduce((t, [regra, m]) => t + impostoDoMes(regra, m).imposto, 0);
+  const investido = soma(l => l.amount), vale = soma(l => l.vale);
+  const temIpca = feitas.every(l => l.inflacao);
+  const corrigido = temIpca ? soma(l => l.amount * (1 + l.inflacao.pct / 100)) : null;
+  return {
+    linhas, porAtivo,
+    total: {
+      investido, vale, imposto, cdi: soma(l => l.cdi), cdiLiq: soma(l => l.cdiLiq), corrigido,
+      real: temIpca ? ((vale - imposto) / corrigido - 1) * 100 : null, estimada: feitas.some(l => l.inflacao && l.inflacao.estimada),
+      ...caminhoDasCompras(porAtivo),
+    },
+  };
 }
 
 function limparAporte() {
-  ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
+  ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq', 'apReal', 'apRealSub'].forEach(id => {
     const el = document.getElementById(id);
     el.textContent = '—';
     el.classList.remove('pos', 'neg');
@@ -3262,76 +3466,95 @@ function limparAporte() {
 
 const nomeCsv = () => (state.customAsset ? state.customAsset.nome : null);
 
+function nomeDaCompra(c) {
+  return c.asset === 'CUSTOM' ? c.csv : c.asset ? tituloAtivo(c.asset) : 'Ativo não informado';
+}
+
+// Monta a lista só com textContent: o que está guardado no navegador nunca vira HTML.
+function renderCompras() {
+  const criar = (tag, texto, classe) => Object.assign(document.createElement(tag), { textContent: texto || '', className: classe || '' });
+  const tabela = document.getElementById('comprasTabela');
+  tabela.hidden = !state.compras.length;
+  tabela.tBodies[0].replaceChildren(...state.compras.map((c, i) => {
+    const l = carteira.linhas[i], tr = document.createElement('tr');
+    const compra = criar('th'), vale = criar('td');
+    compra.scope = 'row';
+    compra.append(nomeDaCompra(c), criar('span', l.motivo
+      ? `${fmtBRL(c.amount, 2)} em ${dataBr(c.date)}`
+      : `${fmtBRL(c.amount, 2)} em ${dataBr(c.date)}, a ${fmtBRL(l.preco, serieDoAtivo(c.asset).decimals)} (${c.customPrice ? 'preço informado' : l.data.startsWith(c.date) ? 'fechamento do dia' : 'fechamento de ' + dataBr(l.data)})`, 'kpi-sub'));
+    if (l.motivo) {
+      compra.append(criar('span', `Fora da soma. ${l.motivo}`, 'kpi-sub'));
+      vale.append('—', document.createElement('br'));
+    } else {
+      const pct = (l.vale / c.amount - 1) * 100;
+      vale.append(fmtBRL(l.vale, 2), document.createElement('br'), criar('strong', fmtPct(pct, 1), pct >= 0 ? 'pos' : 'neg'), document.createElement('br'));
+    }
+    const btn = criar('button', 'Remover', 'mini-btn');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', `Remover ${nomeDaCompra(c)} de ${dataBr(c.date)}`);
+    btn.addEventListener('click', () => {
+      state.compras.splice(i, 1);
+      guardarCompras();
+      computeAporteMetrics();
+      renderAll();
+      const botoes = tabela.querySelectorAll('button');
+      (botoes[Math.min(i, botoes.length - 1)] || document.getElementById('applyAporteBtn')).focus();
+    });
+    vale.append(btn);
+    tr.append(compra, vale);
+    return tr;
+  }));
+}
+
 function computeAporteMetrics() {
-  if (!computed || !state.myAporte || !state.myAporte.active) {
-    limparAporte();
-    return;
+  const lista = document.getElementById('aporteAtivo'), topo = document.getElementById('assetSelect');
+  if (lista.options.length !== topo.options.length || lista.dataset.topo !== `${state.asset} ${nomeCsv()}`) {
+    lista.replaceChildren(...Array.from(topo.options, o => new Option(o.textContent, o.value)));
+    lista.value = state.asset;
+    lista.dataset.topo = `${state.asset} ${nomeCsv()}`;
   }
-  const { dates, ohlc, selic, decimals } = computed;
-  const { idx, motivo: semPreco } = entradaAporte(dates, state.myAporte.date);
-  const motivo = outroAtivo(state.myAporte, state.asset, nomeCsv()) || semPreco;
-  state.myAporte.idx = motivo ? -1 : idx;
-  if (motivo) {
-    limparAporte();
-    document.getElementById('apNote').textContent = motivo;
-    return;
-  }
-
-  const entryPrice = (state.myAporte.customPrice && state.myAporte.customPrice > 0)
-    ? state.myAporte.customPrice
-    : ohlc.c[idx];
-  state.myAporte.entryPrice = entryPrice;
-
-  const amount = Math.max(10, Number(state.myAporte.amount) || 5000);
-  const lastPrice = ohlc.c[dates.length - 1];
-  const retPct = (lastPrice / entryPrice - 1) * 100;
-  const saldoAtual = amount * (lastPrice / entryPrice);
-  const lucroBrl = saldoAtual - amount;
-
-  let cdiMult = 1;
-  let peakVal = amount, maxDdPct = 0, maxGainPct = 0;
-  for (let i = idx; i < dates.length; i++) {
-    if (i > idx) cdiMult *= (1 + selic[i]);
-    const valI = amount * (ohlc.c[i] / entryPrice);
-    if (valI > peakVal) peakVal = valI;
-    const gainI = (valI / amount - 1) * 100;
-    if (gainI > maxGainPct) maxGainPct = gainI;
-    const ddI = (valI - peakVal) / peakVal * 100;
-    if (ddI < maxDdPct) maxDdPct = ddI;
-  }
-  const cdiSaldo = amount * cdiMult;
-  const cdiPct = (cdiMult - 1) * 100;
-  const diffBrl = saldoAtual - cdiSaldo;
-  const diffPp = retPct - cdiPct;
-  const irVenda = impostoDoMes(regraIr(state.asset), { vendas: saldoAtual, ganhos: Math.max(0, lucroBrl), saldo: lucroBrl }).imposto;
-  const saldoLiq = saldoAtual - irVenda;
-  const cdiSaldoLiq = simularLiquido({
-    datas: dates.slice(idx), selic: selic.slice(idx), precos: [ohlc.c.slice(idx)],
-    pesos: [new Float64Array(dates.length - idx)], regra: 'cripto', capital: amount, fee: 0,
+  carteira = calcularCompras(state.compras, {
+    serieDe: serieDoAtivo, motivoDe: c => compraSemSerie(c, nomeCsv()), regraDe: regraIr, ipca: EMBEDDED_DATA.ipca,
   });
-
+  renderCompras();
+  const t = carteira.total, note = document.getElementById('apNote');
+  if (!t) {
+    limparAporte();
+    note.textContent = state.compras.length ? 'Nenhuma compra da lista pôde ser calculada. O motivo está em cada linha.'
+      : 'Preencha o ativo, a data e o valor e toque em “Adicionar compra”. Os números acima somam tudo e comparam com o CDI.';
+    return;
+  }
   const set = (id, txt, cls) => {
     const el = document.getElementById(id);
     el.textContent = txt;
     if (cls !== undefined) el.className = cls;
   };
-  set('apSaldo', fmtBRL(saldoAtual, 2), 'kpi-val ' + (lucroBrl >= 0 ? 'pos' : 'neg'));
-  set('apLucro', (lucroBrl >= 0 ? '+' : '') + fmtBRL(lucroBrl, 2));
-  set('apRet', fmtPct(retPct, 2), 'kpi-val ' + (retPct >= 0 ? 'pos' : 'neg'));
-  set('apPrecoRef', `${state.myAporte.customPrice ? 'preço informado' : `fechamento de ${dataBr(dates[idx])}`}: ${fmtBRL(entryPrice, decimals)}`);
-  set('apCdi', fmtBRL(cdiSaldo, 2));
-  set('apDiffCdi', `Você: ${(diffPp >= 0 ? '+' : '') + diffPp.toFixed(2).replace('.', ',')} p.p. (${diffBrl >= 0 ? '+' : ''}${fmtBRL(diffBrl, 0)})`);
-  set('apLiq', fmtBRL(saldoLiq, 2), 'kpi-val ' + (saldoLiq >= amount ? 'pos' : 'neg'));
-  set('apLiqIr', irVenda > 0 ? `IR estimado: ${fmtBRL(irVenda, 2)}` : 'Sem IR nesta venda');
-  set('apCdiLiq', fmtBRL(cdiSaldoLiq, 2));
-  set('apDiffLiq', `Seu aporte: ${saldoLiq >= cdiSaldoLiq ? '+' : '-'}${fmtBRL(Math.abs(saldoLiq - cdiSaldoLiq), 0)}`);
-  set('apPeak', fmtPct(maxGainPct, 1), 'kpi-val pos');
-  set('apDd', `Pior queda: ${maxDdPct.toFixed(2).replace('.', ',')}%`);
+  const sinal = v => (v >= 0 ? '+' : '');
+  const lucro = t.vale - t.investido, ret = (t.vale / t.investido - 1) * 100;
+  const dif = t.vale - t.cdi, difPp = dif / t.investido * 100, liquido = t.vale - t.imposto, difLiq = liquido - t.cdiLiq;
+  const ativos = Object.entries(carteira.porAtivo), feitas = carteira.linhas.filter(l => !l.motivo);
+  set('apSaldo', fmtBRL(t.vale, 2), 'kpi-val ' + (lucro >= 0 ? 'pos' : 'neg'));
+  set('apLucro', sinal(lucro) + fmtBRL(lucro, 2));
+  set('apRet', fmtPct(ret, 2), 'kpi-val ' + (ret >= 0 ? 'pos' : 'neg'));
+  set('apPrecoRef', ativos.length === 1 ? `Preço médio: ${fmtBRL(ativos[0][1].precoMedio, serieDoAtivo(ativos[0][0]).decimals)}` : `${feitas.length} compras em ${ativos.length} ativos`);
+  set('apCdi', fmtBRL(t.cdi, 2));
+  set('apDiffCdi', `Você: ${sinal(difPp) + difPp.toFixed(2).replace('.', ',')} p.p. (${sinal(dif)}${fmtBRL(dif, 0)})`);
+  set('apLiq', fmtBRL(liquido, 2), 'kpi-val ' + (liquido >= t.investido ? 'pos' : 'neg'));
+  set('apLiqIr', t.imposto > 0 ? `IR estimado: ${fmtBRL(t.imposto, 2)}` : 'Sem IR nesta venda');
+  set('apCdiLiq', fmtBRL(t.cdiLiq, 2));
+  set('apDiffLiq', `Você: ${difLiq >= 0 ? '+' : '-'}${fmtBRL(Math.abs(difLiq), 0)}`);
+  set('apPeak', fmtPct(t.maiorGanho, 1), 'kpi-val pos');
+  set('apDd', `Pior queda: ${t.piorQueda.toFixed(2).replace('.', ',')}%`);
+  set('apReal', t.real == null ? '—' : fmtPct(t.real, 1), 'kpi-val' + (t.real == null ? '' : t.real >= 0 ? ' pos' : ' neg'));
+  set('apRealSub', t.real == null ? 'Sem IPCA para estas datas.'
+    : `Para só acompanhar a inflação (IPCA), ${fmtBRL(t.investido, 0)} teriam que virar ${fmtBRL(t.corrigido, 0)}${t.estimada ? '. Os últimos dias são estimados' : ''}.`);
 
-  const note = document.getElementById('apNote');
-  note.textContent = `Aporte de ${fmtBRL(amount, 2)} em ${state.asset === 'CUSTOM' ? nomeCsv() : state.asset}, em ${dataBr(dates[idx])}, a ${fmtBRL(entryPrice, decimals)}. O valor líquido desconta o IR, mas não inclui a taxa de compra e venda.`;
-  const aviso = avisoPreco(entryPrice, ohlc.c[idx]);
-  if (aviso) note.append(document.createElement('br'), Object.assign(document.createElement('strong'), { textContent: aviso }));
+  const fora = carteira.linhas.length - feitas.length;
+  note.textContent = `${feitas.length === 1 ? '1 compra' : `${feitas.length} compras`}, ${fmtBRL(t.investido, 2)} no total.${fora ? ` ${fora} ${fora === 1 ? 'ficou' : 'ficaram'} fora da soma.` : ''} O valor líquido desconta o IR de vender tudo de uma vez, mas não inclui a taxa de compra e venda.`;
+  feitas.forEach(l => {
+    const aviso = avisoPreco(l.preco, l.fechamento);
+    if (aviso) note.append(document.createElement('br'), Object.assign(document.createElement('strong'), { textContent: `Compra de ${dataBr(l.data)}: ${aviso}` }));
+  });
 }
 
 document.querySelectorAll('input[data-min]').forEach(campo => {
@@ -3346,30 +3569,28 @@ document.getElementById('applyAporteBtn').addEventListener('click', () => {
   const campoValor = document.getElementById('aporteValor'), campoPreco = document.getElementById('aportePreco');
   if (!campoData.reportValidity() || !campoValor.reportValidity() || !campoPreco.reportValidity()) return;
   const amountVal = numeroBr(campoValor.value), customP = numeroBr(campoPreco.value);
-  state.myAporte = {
-    active: true,
-    date: dateVal,
-    asset: state.asset,
-    csv: state.asset === 'CUSTOM' ? nomeCsv() : null,
-    amount: amountVal,
-    customPrice: Number.isFinite(customP) && customP > 0 ? customP : null,
-    idx: 0,
-  };
-  try { localStorage.setItem('dinero_my_aporte', JSON.stringify(state.myAporte)); } catch (_) {}
+  const ativo = document.getElementById('aporteAtivo').value;
+  const nova = { asset: ativo, date: dateVal, amount: amountVal, customPrice: Number.isFinite(customP) && customP > 0 ? customP : null, csv: ativo === 'CUSTOM' ? nomeCsv() : null };
+  const igual = state.compras.some(c => JSON.stringify(c) === JSON.stringify(nova));
+  if (igual && !window.confirm('Você já adicionou uma compra igual a esta. Quer adicionar outra?')) return;
+  state.compras.push(nova);
+  guardarCompras();
+  if (state.asset !== ativo) selectAssetQuick(ativo);
   computeAporteMetrics();
-  // Foca o gráfico a partir da data do aporte (com 3 barras de contexto antes)
-  state.viewStart = Math.max(0, state.myAporte.idx - 3);
+  // O gráfico passa a começar na primeira compra deste ativo, com 3 barras antes.
+  const minhas = carteira.porAtivo[ativo];
+  state.viewStart = Math.max(0, (minhas ? minhas.entradas[0].idx : 0) - 3);
   state.viewEnd = computed.dates.length;
   renderAll();
 });
 
 document.getElementById('clearAporteBtn').addEventListener('click', () => {
-  state.myAporte = null;
-  try { localStorage.removeItem('dinero_my_aporte'); } catch (_) {}
+  if (!state.compras.length || (state.compras.length > 1 && !window.confirm(`Apagar as ${state.compras.length} compras da lista?`))) return;
+  state.compras = [];
+  guardarCompras();
   state.viewStart = 0;
   state.viewEnd = computed.dates.length;
   computeAporteMetrics();
-  document.getElementById('apNote').textContent = 'Aporte limpo. Gráfico restaurado para a janela completa.';
   renderAll();
 });
 
@@ -3382,14 +3603,7 @@ document.querySelectorAll('.hz-btn').forEach(btn => {
 
 window.addEventListener('load', () => {
   try {
-    const salvo = aporteSalvo(localStorage.getItem('dinero_my_aporte'));
-    if (salvo) {
-      state.myAporte = salvo;
-      document.getElementById('aporteDate').value = salvo.date;
-      document.getElementById('aporteValor').value = textoNumero(salvo.amount);
-      if (salvo.customPrice) document.getElementById('aportePreco').value = textoNumero(salvo.customPrice);
-      ['aporteValor', 'aportePreco'].forEach(id => document.getElementById(id).dispatchEvent(new Event('input')));
-    }
+    state.compras = comprasSalvas(localStorage.getItem('dinero_compras') || localStorage.getItem('dinero_my_aporte'));
   } catch (_) {}
   renderMarketStrip();
 
@@ -3409,8 +3623,9 @@ window.addEventListener('load', () => {
       opt.textContent = tituloAtivo(item.symbol);
       sel.appendChild(opt);
     });
-    if (state.myAporte && (Object.hasOwn(EMBEDDED_DATA.extraAssets, state.myAporte.asset) || state.myAporte.asset === 'USDTBRL')) {
-      state.asset = sel.value = state.myAporte.asset;
+    const ultima = state.compras.at(-1);
+    if (ultima && ultima.asset !== 'CUSTOM' && !compraSemSerie(ultima, null)) {
+      state.asset = sel.value = ultima.asset;
       state.viewEnd = getActiveSeries().dates.length;
     }
   }

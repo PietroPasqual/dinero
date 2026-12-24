@@ -18,7 +18,7 @@ HTML = TEMPLATE.read_text(encoding="utf-8")
 
 def _salvo(**mudancas):
     dados = {"active": True, "date": "2025-06-02", "amount": 10000, "customPrice": 135, "asset": "BOVA11", **mudancas}
-    return _rodar_js(["aporteSalvo"], f"return aporteSalvo({json.dumps(json.dumps(dados))});")
+    return _rodar_js(["compraValida", "comprasSalvas"], f"return comprasSalvas({json.dumps(json.dumps(dados))})[0] || null;")
 
 
 def _funcao(nome: str) -> str:
@@ -34,22 +34,26 @@ class TestAporteGuardaOAtivo(unittest.TestCase):
         for m in ({"date": 20250602}, {"date": True}, {"date": "02/06/2025"}, {"amount": -50}, {"amount": 1e300},
                   {"amount": None}, {"customPrice": -3}, {"customPrice": "abc"}, {"active": False}):
             self.assertIsNone(_salvo(**m), m)
-        self.assertIsNone(_rodar_js(["aporteSalvo"], "return ['{', 'null', '[]', '3'].map(aporteSalvo).find(Boolean) || null;"))
+        self.assertIsNone(_rodar_js(["compraValida", "comprasSalvas"], "return ['{', 'null', '[]', '3', null].flatMap(t => comprasSalvas(t))[0] || null;"))
 
     def test_nao_calcula_com_o_preco_de_outro_ativo(self) -> None:
-        def motivo(aporte: dict, ativo: str, csv: str | None = None) -> str:
-            return _rodar_js(["outroAtivo"], f"return outroAtivo({json.dumps(aporte)}, '{ativo}', {json.dumps(csv)});")
+        def motivo(compra: dict, csv: str | None = None) -> str:
+            return _rodar_js(["compraSemSerie"], f"return compraSemSerie({json.dumps(compra)}, {json.dumps(csv)});", {"extraAssets": {"BOVA11": {}}})
 
-        self.assertEqual(motivo({"asset": "BOVA11"}, "BOVA11"), "")
-        self.assertIn("BOVA11", motivo({"asset": "BOVA11"}, "IVVB11"))
-        self.assertIn("Escolha", motivo({"asset": None}, "BTCBRL"))
-        self.assertEqual(motivo({"asset": "CUSTOM", "csv": "vale.csv"}, "CUSTOM", "vale.csv"), "")
-        self.assertIn("vale.csv", motivo({"asset": "CUSTOM", "csv": "vale.csv"}, "CUSTOM", "itub.csv"))
-        self.assertIn("vale.csv", motivo({"asset": "CUSTOM", "csv": "vale.csv"}, "BTCBRL"))
-        self.assertIn("outroAtivo(state.myAporte, state.asset", _funcao("computeAporteMetrics"))
+        # Cada compra usa a série do próprio ativo, qualquer que seja o ativo aberto no topo.
+        self.assertIn("serieDe(c.asset)", _funcao("calcularCompras"))
+        self.assertIn("serieDe: serieDoAtivo", _funcao("computeAporteMetrics"))
+        for ativo in ("BOVA11", "BTCBRL", "USDTBRL"):
+            self.assertEqual(motivo({"asset": ativo}), "")
+        self.assertIn("XPTO3", motivo({"asset": "XPTO3"}))
+        self.assertIn("não tem preços", motivo({"asset": "constructor"}))
+        self.assertIn("sem o ativo", motivo({"asset": None}))
+        self.assertEqual(motivo({"asset": "CUSTOM", "csv": "vale.csv"}, "vale.csv"), "")
+        self.assertIn("vale.csv", motivo({"asset": "CUSTOM", "csv": "vale.csv"}, "itub.csv"))
+        self.assertIn("vale.csv", motivo({"asset": "CUSTOM", "csv": "vale.csv"}))
 
     def test_texto_diz_qual_preco_foi_usado(self) -> None:
-        corpo = _funcao("computeAporteMetrics")
+        corpo = _funcao("computeAporteMetrics") + _funcao("renderCompras")
         for frase in ("fechamento de", "preço informado", "não inclui a taxa"):
             self.assertIn(frase, corpo)
         self.assertNotIn("O gráfico foi focado", corpo)
@@ -57,10 +61,10 @@ class TestAporteGuardaOAtivo(unittest.TestCase):
 
     def test_salvo_adulterado_nao_quebra_a_pagina(self) -> None:
         self.assertIsNone(_salvo(asset="CUSTOM", csv=None))
-        self.assertIn("Object.hasOwn(EMBEDDED_DATA.extraAssets, state.myAporte.asset)", HTML)
+        self.assertIn("!compraSemSerie(ultima, null)", HTML[HTML.index("window.addEventListener('load'"):])
 
     def test_sem_data_nao_troca_o_aporte_salvo(self) -> None:
-        trecho = HTML[HTML.index("getElementById('applyAporteBtn').addEventListener"):HTML.index("localStorage.setItem('dinero_my_aporte'")]
+        trecho = HTML[HTML.index("getElementById('applyAporteBtn').addEventListener"):HTML.index("state.compras.push(nova)")]
         self.assertIn("if (!campoData.reportValidity()", trecho)
         self.assertRegex(HTML, r'<input id="aporteDate"[^>]* required')
 

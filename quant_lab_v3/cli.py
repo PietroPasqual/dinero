@@ -23,6 +23,7 @@ import pandas as pd
 from quant_lab.b3 import baixar_historico_fechado, calcular_market_breadth, carregar_etfs_b3_salvos, listar_catalogo_b3, recortar_historico_confiavel, sincronizar_etfs_b3, validar_carteira_b3_cdi
 from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
 from quant_lab.expectativas import baixar_focus, mais_recente
+from quant_lab.inflacao import baixar_ipca, mais_novo
 from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html, selic_oficial_das_barras
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
@@ -395,6 +396,13 @@ def _executar(args: argparse.Namespace) -> None:
                 focus = None
                 print(f"   • {'FOCUS':16s}: mantida a última pesquisa ({exc})")
             current["focus"] = mais_recente(current["focus"], (previous or {}).get("focus"), focus)
+            try:
+                ipca = baixar_ipca()
+                print(f"   • {'IPCA':16s}: OK ({ipca['ate']})")
+            except Exception as exc:  # sem o IBGE, o painel segue com a última série que tem
+                ipca = None
+                print(f"   • {'IPCA':16s}: mantida a última série ({exc})")
+            current["ipca"] = mais_novo(current["ipca"], (previous or {}).get("ipca"), ipca)
             if previous and not Path("experiments/journal.jsonl").exists():
                 current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
             if previous:

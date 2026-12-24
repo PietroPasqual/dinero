@@ -140,9 +140,10 @@ class TestEntendimento(unittest.TestCase):
         self.assertIn("conta também os testes planejados no mesmo lote", nota)
 
     def test_avisos_so_citam_botoes_que_existem(self) -> None:
-        aviso = _rodar_js(["outroAtivo"], "return outroAtivo({asset: null}, 'BTCBRL', null);")
         botao = re.search(r'id="applyAporteBtn"[^>]*>([^<]+)<', HTML).group(1).strip()
-        self.assertIn(f"“{botao}”", aviso)
+        self.assertIn(f"toque em “{botao}”", JS)
+        self.assertIn(f"toque em <strong>{botao}</strong>", HTML)
+        self.assertNotIn("“Calcular”", JS)
 
     def test_dinheiro_parado_sem_selic_nao_e_chamado_de_cdi(self) -> None:
         textos = re.search(r"(?ms)^const ESTRATEGIA_TEXTO = \{.*?^\};", HTML).group(0).replace("const ", "globalThis.")
@@ -250,6 +251,22 @@ class TestEntendimento(unittest.TestCase):
         self.assertEqual(r, [" Voltou ao ponto mais alto em 03/01/2025.", " Ainda não voltou ao ponto mais alto.", ""])
         barra = _rodar_js(["dataBr", "quandoVoltou"], "return quandoVoltou([0, -5, 0], ['1', '2', '3']);")
         self.assertEqual(barra, " Voltou ao ponto mais alto na barra 3.")
+
+    def test_estrategias_tem_nome_simples_e_o_tecnico_ao_lado(self) -> None:
+        bloco = re.search(r'(?s)<select id="strategySelect">.*?</select>', HTML).group(0)
+        opcoes = re.findall(r'<option value="(\w+)">([^<]+)</option>', bloco)
+        self.assertEqual(len(opcoes), 8)
+        for chave, texto in opcoes:
+            self.assertRegex(texto, r"^[^()]+ \([^()]+\)$", chave)
+        nomes = _rodar_js(["nomeEstrategia"], f"return {json.dumps([t for _, t in opcoes])}.map(nomeEstrategia);")
+        self.assertEqual(len(set(nomes)), 8)
+        for nome in nomes:
+            self.assertNotRegex(nome, r"[()]|Vol-Target|Momentum|CPPI|Donchian|Z-Score")
+
+    def test_sem_investir_em_nenhuma_metade(self) -> None:
+        r = _rodar_js(["fraseConstancia"], "return fraseConstancia({metades: [0, 0], semMelhores: 0, investiu: [false, false]}).texto;")
+        self.assertIn("Ela não investiu no ativo em nenhuma das metades.", r)
+        self.assertNotIn("Na primeira metade, ela", r)
 
     def test_opcoes_avancadas_ficam_recolhidas(self) -> None:
         extras = re.search(r'(?s)<details class="mais-camadas".*?</details>', HTML).group(0)

@@ -47,9 +47,10 @@ class TestMeuAporte(unittest.TestCase):
 
     def test_painel_usa_a_regra_e_limpa_os_numeros(self) -> None:
         corpo = re.search(r"(?ms)^function computeAporteMetrics\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
-        self.assertIn("entradaAporte(dates, state.myAporte.date)", corpo)
-        self.assertNotIn("idx = dates.length - 1", corpo)
-        self.assertEqual(corpo.count("limparAporte()"), 2)  # sem aporte e sem cálculo
+        self.assertEqual(corpo.count("limparAporte()"), 1)  # lista vazia ou sem nenhuma compra calculável
+        conta = re.search(r"(?ms)^function calcularCompras\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
+        self.assertIn("entradaAporte(dates, c.date)", conta)
+        self.assertNotIn("idx = dates.length - 1", conta)
 
 
 if __name__ == "__main__":

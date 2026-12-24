@@ -20,10 +20,12 @@
    "2026-11"
   ]
  ],
+ "ipca_anual": 6.0,
  "carteiras": [
   {
    "nome": "Só CDI",
    "anual": 12.1,
+   "real": 5.7,
    "queda": 0.0,
    "venceu5": null,
    "venceu10": null,
@@ -36,6 +38,7 @@
   {
    "nome": "90% CDI, 10% S&P 500",
    "anual": 12.3,
+   "real": 5.9,
    "queda": -1.2,
    "venceu5": 64,
    "venceu10": 71,
@@ -48,6 +51,7 @@
   {
    "nome": "80% CDI, 20% Ibovespa",
    "anual": 12.0,
+   "real": 5.7,
    "queda": -6.6,
    "venceu5": 57,
    "venceu10": 53,
@@ -60,6 +64,7 @@
   {
    "nome": "80% CDI, 20% S&P 500",
    "anual": 12.4,
+   "real": 6.0,
    "queda": -3.2,
    "venceu5": 63,
    "venceu10": 71,
@@ -72,6 +77,7 @@
   {
    "nome": "70% CDI, 10% Ibovespa, 10% S&P 500, 10% ouro",
    "anual": 12.7,
+   "real": 6.3,
    "queda": -2.7,
    "venceu5": 64,
    "venceu10": 69,
@@ -84,6 +90,7 @@
   {
    "nome": "Só Ibovespa",
    "anual": 9.2,
+   "real": 3.0,
    "queda": -51.3,
    "venceu5": 45,
    "venceu10": 32,
@@ -96,6 +103,7 @@
   {
    "nome": "Só S&P 500",
    "anual": 11.7,
+   "real": 5.4,
    "queda": -48.3,
    "venceu5": 61,
    "venceu10": 64,

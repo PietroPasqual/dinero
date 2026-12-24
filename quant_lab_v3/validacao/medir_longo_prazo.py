@@ -4,7 +4,7 @@
     python validacao/medir_longo_prazo.py --congelado  # refaz só a conta, do CSV guardado
 
 Tudo em reais, no último fechamento de cada mês: Selic (Banco Central, série 11) como CDI, Ibovespa, S&P 500 com
-dividendos e ouro (Yahoo Finance), convertidos pela PTAX. É estudo do passado: não passa pelos 4 Gates nem aprova nada.
+dividendos e ouro (Yahoo Finance), convertidos pela PTAX. A inflação é o IPCA do IBGE (ipca.json). É estudo do passado: não passa pelos 4 Gates nem aprova nada.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import pandas as pd
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 from medir_quedas import fechamentos_yahoo, serie_bcb
+from quant_lab.inflacao import ARQUIVO as ARQUIVO_IPCA
 
 PASTA = Path(__file__).resolve().parent
 CSV, JSON = PASTA / "longo_prazo_mensal.csv", PASTA / "longo_prazo.json"
@@ -62,18 +63,22 @@ def resumir(base: pd.DataFrame) -> dict:
     ultimo = str(base.index[-1])
     periodos = [[DESDE, "2010-08"], ["2010-08", "2020-08"], ["2020-08", ultimo]]
     cdi, linhas = base["cdi"], []
+    indice = json.loads(ARQUIVO_IPCA.read_text(encoding="utf-8"))["indice"]
+    ipca = pd.Series([indice[m] for m in base.index], index=base.index)
     for nome, pesos in CARTEIRAS.items():
         s = carteira(base, pesos)
         venceu = {k: ((s / s.shift(k)) > (cdi / cdi.shift(k)))[k:].mean() * 100.0 for k in (60, 120)}
         linhas.append({
             "nome": nome,
             "anual": round(anual(s), 1),
+            "real": round(anual(s / ipca), 1),
             "queda": round(float((s / s.cummax() - 1.0).min()) * 100.0, 1),
             "venceu5": round(float(venceu[60])) if pesos else None,
             "venceu10": round(float(venceu[120])) if pesos else None,
             "periodos": [round(anual(s.loc[de:ate]), 1) for de, ate in periodos],
         })
-    return {"desde": DESDE, "ate": ultimo, "custo_anual": CUSTO_ANUAL, "periodos": periodos, "carteiras": linhas}
+    return {"desde": DESDE, "ate": ultimo, "custo_anual": CUSTO_ANUAL, "periodos": periodos,
+            "ipca_anual": round(anual(ipca), 1), "carteiras": linhas}
 
 
 def baixar_base() -> pd.DataFrame:
