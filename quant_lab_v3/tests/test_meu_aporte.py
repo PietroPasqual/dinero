@@ -1,0 +1,48 @@
+"""Meu Aporte: fora do período dos dados o painel avisa, em vez de trocar a data em silêncio."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tests.test_painel_correcoes import TEMPLATE, _rodar_js
+
+DATAS = ["2024-12-25", "2024-12-26", "2024-12-30"]
+
+
+def _entrada(alvo: str, datas: list[str] = DATAS) -> dict:
+    return _rodar_js(["entradaAporte"], f"return entradaAporte({json.dumps(datas)}, {alvo!r});")
+
+
+class TestMeuAporte(unittest.TestCase):
+    def test_data_dentro_do_periodo_usa_o_proximo_dia_com_preco(self) -> None:
+        for alvo, idx in (("2024-12-25", 0), ("2024-12-27", 2), ("2024-12-30", 2)):
+            self.assertEqual(_entrada(alvo), {"idx": idx, "motivo": ""})
+
+    def test_data_antes_ou_depois_dos_dados_nao_calcula(self) -> None:
+        for alvo in ("2019-03-01", "2024-12-24", "2024-12-31"):
+            r = _entrada(alvo)
+            self.assertEqual(r["idx"], -1)
+            self.assertIn("de 25/12/2024 a 30/12/2024", r["motivo"])
+
+    def test_sem_data_ou_csv_sem_datas(self) -> None:
+        self.assertEqual(_entrada("")["idx"], -1)
+        self.assertIn("Escolha a data", _entrada("")["motivo"])
+        r = _entrada("2025-01-01", ["1", "2", "3"])
+        self.assertEqual(r["idx"], -1)
+        self.assertIn("não tem datas", r["motivo"])
+
+    def test_painel_usa_a_regra_e_limpa_os_numeros(self) -> None:
+        corpo = re.search(r"(?ms)^function computeAporteMetrics\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
+        self.assertIn("entradaAporte(dates, state.myAporte.date)", corpo)
+        self.assertNotIn("idx = dates.length - 1", corpo)
+        self.assertEqual(corpo.count("limparAporte()"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

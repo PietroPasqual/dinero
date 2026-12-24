@@ -3702,19 +3702,37 @@ window.addEventListener('keydown', (e) => {
 });
 
 
+// Barra em que o aporte entrou. Fora do período dos dados não há preço nem CDI para comparar.
+function entradaAporte(dates, alvo) {
+  if (!alvo) return { idx: -1, motivo: 'Escolha a data da compra.' };
+  if (!/^\d{4}-\d{2}-\d{2}/.test(dates[0])) return { idx: -1, motivo: 'Este CSV não tem datas legíveis, então não dá para localizar a compra.' };
+  const primeira = dates[0].slice(0, 10), ultima = dates[dates.length - 1].slice(0, 10);
+  if (alvo < primeira || alvo > ultima) {
+    const br = d => d.split('-').reverse().join('/');
+    return { idx: -1, motivo: `Sem cálculo: o painel só tem preços deste ativo de ${br(primeira)} a ${br(ultima)}.` };
+  }
+  return { idx: dates.findIndex(d => d >= alvo), motivo: '' };
+}
+
+function limparAporte() {
+  ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
+    document.getElementById(id).textContent = '—';
+  });
+}
+
 function computeAporteMetrics() {
   if (!computed || !state.myAporte || !state.myAporte.active) {
-    ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = '—';
-    });
+    limparAporte();
     return;
   }
   const { dates, ohlc, selic, decimals } = computed;
-  const targetDate = state.myAporte.date;
-  let idx = dates.findIndex(d => d >= targetDate);
-  if (idx < 0) idx = dates.length - 1;
+  const { idx, motivo } = entradaAporte(dates, state.myAporte.date);
   state.myAporte.idx = idx;
+  if (motivo) {
+    limparAporte();
+    document.getElementById('apNote').textContent = motivo;
+    return;
+  }
 
   const entryPrice = (state.myAporte.customPrice && state.myAporte.customPrice > 0)
     ? state.myAporte.customPrice
