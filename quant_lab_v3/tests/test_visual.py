@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import itertools
 import json
 import re
 import sys
@@ -38,6 +39,30 @@ def _luz(cor: str) -> float:
 def _contraste(a: str, b: str) -> float:
     claro, escuro = sorted((_luz(a), _luz(b)), reverse=True)
     return (claro + 0.05) / (escuro + 0.05)
+
+
+# Machado, Oliveira e Fernandes (2009): como cada cor chega a quem tem daltonismo total de vermelho ou de verde.
+DALTONISMO = {
+    "vermelho": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    "verde": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+}
+
+
+def _oklab(cor: str, visao: str | None) -> tuple[float, float, float]:
+    rgb = [int(cor[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+    if visao:
+        r, g, b = (min(1.0, max(0.0, m[0] * r + m[1] * g + m[2] * b)) for m in DALTONISMO[visao])
+    l, m, s = (c ** (1 / 3) for c in (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
+                                      0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+                                      0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b))
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def _distancia(a: str, b: str, visao: str | None = None) -> float:
+    return 100 * sum((x - y) ** 2 for x, y in zip(_oklab(a, visao), _oklab(b, visao))) ** 0.5
 
 
 class TestLeitura(unittest.TestCase):
@@ -224,6 +249,39 @@ class TestMotivoDaReprovacao(unittest.TestCase):
 
 
 class TestGraficos(unittest.TestCase):
+    def test_linhas_do_mesmo_grafico_se_distinguem_com_daltonismo(self) -> None:
+        juntas = (("serie", "cdi", "amber"), ("text", "sky", "purple", "amber"), ("candle-alta", "candle-baixa"))
+        for tema, t in TEMAS.items():
+            for grupo in juntas:
+                for a, b in itertools.combinations(grupo, 2):
+                    self.assertGreaterEqual(_distancia(t[a], t[b]), 15, f"{tema}: {a} e {b}")
+                    for visao in DALTONISMO:
+                        self.assertGreaterEqual(_distancia(t[a], t[b], visao), 8, f"{tema}, {visao}: {a} e {b}")
+
+    def test_linha_de_preco_nao_usa_a_cor_da_estrategia(self) -> None:
+        corpo = re.search(r"(?ms)^function renderMainPane\(.*?^\}$", HTML).group(0)
+        self.assertIn("drawLine(ctx, ohlc.c, start, end, plotW, plotH, minP, maxP, cor('text')", corpo)
+
+    def test_os_tres_graficos_tem_datas(self) -> None:
+        for nome in ("renderMainPane", "renderEquityPane", "renderAllocPane"):
+            corpo = re.search(rf"(?ms)^function {nome}\(.*?^\}}$", HTML).group(0)
+            self.assertIn("drawDatas(ctx, h, plotW, start, end);", corpo, nome)
+
+    def test_dinheiro_mostra_o_valor_das_tres_linhas_no_dia(self) -> None:
+        for ident in ("eqDia", "eqEstrategia", "eqCdi", "eqSegurar", "allocDia"):
+            self.assertEqual(HTML.count(f'id="{ident}"'), 1, ident)
+
+    def test_texto_do_dia_apontado(self) -> None:
+        r = _rodar_js(["dataBr", "fmtPct", "noDia", "textoAlocacao"], """return [
+            textoAlocacao('alloc', '2026-11-07', 0.302, -1), textoAlocacao('dd', '2025-10-15', 0, -5.634),
+            textoAlocacao('dd', '2025-10-15', 0, 0), textoAlocacao('dd', '2025-10-15', 0, -0.001), textoAlocacao('alloc', '17', 1, 0)];""")
+        self.assertEqual(r, ["Em 07/11/2026: 30% investido", "Em 15/10/2025: 5,63% abaixo do ponto mais alto",
+                             "Em 15/10/2025: no ponto mais alto", "Em 15/10/2025: no ponto mais alto", "Na barra 17: 100% investido"])
+
+    def test_legenda_repete_o_tracejado_do_grafico(self) -> None:
+        for token in ("cdi", "muted"):
+            self.assertIn(f'<span class="legend-dot tracejada" style="color:var(--{token})">', HTML)
+
     def _marcas(self, menor: float, maior: float, n: int) -> dict:
         return _rodar_js(["marcasEixo"], f"return marcasEixo({menor}, {maior}, {n});")
 
