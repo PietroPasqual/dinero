@@ -1948,7 +1948,6 @@ function getActiveSeries() {
 }
 
 
-// Taxa de um dia útil: a série do ativo pode acumular vários dias (feriado da B3) e o último dia pode ser zero.
 // Lê números como se escreve no Brasil: "10.000" é dez mil e "7,43" é sete vírgula quarenta e três.
 // "7.43" também vale, porque um ponto fora da casa dos milhares só pode ser decimal.
 function numeroBr(texto) {
@@ -1959,13 +1958,20 @@ function numeroBr(texto) {
 function textoNumero(n) {
   return n.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
 }
-function erroNumero(texto, min, max, inteiro) {
+function erroNumero(texto, min, max, inteiro, obrigatorio) {
+  if (!texto.trim()) return obrigatorio ? 'Preencha este campo.' : '';
   const n = numeroBr(texto);
   if (Number.isNaN(n)) return 'Digite só o número, com vírgula para os centavos. Exemplo: 10.000,50';
   if (inteiro && !Number.isInteger(n)) return 'Digite um número inteiro, sem vírgula.';
-  return n < min || n > max ? `Digite um valor de ${textoNumero(min)} a ${textoNumero(max)}. Use vírgula para a parte decimal.` : '';
+  return n < min || n > max ? `Digite um valor de ${textoNumero(min)} a ${textoNumero(max)}.${inteiro ? '' : ' Use vírgula para a parte decimal.'}` : '';
+}
+// Preço pago 10 vezes maior ou menor que o do dia costuma ser ponto no lugar da vírgula, ou preço de outro ativo.
+function avisoPreco(pago, doDia) {
+  if (pago <= doDia * 10 && pago >= doDia / 10) return '';
+  return `Confira o preço pago: R$ ${textoNumero(pago)} está muito longe do preço do dia, R$ ${textoNumero(doDia)}. Use vírgula para os centavos.`;
 }
 
+// Taxa de um dia útil: a série do ativo pode acumular vários dias (feriado da B3) e o último dia pode ser zero.
 function selicDiariaAtual() {
   return EMBEDDED_DATA.selic.slice().reverse().find(x => x > 0) || 0.0005;
 }
@@ -3763,10 +3769,12 @@ function computeAporteMetrics() {
 
   const note = document.getElementById('apNote');
   note.innerHTML = `<strong>Aporte ativo em ${state.asset}:</strong> entrada em <code>${dates[idx]} ${state.myAporte.time}</code> (${fmtBRL(amount, 0)} a ${fmtBRL(entryPrice, decimals)}). O gráfico foi focado a partir desse ponto.`;
+  const aviso = avisoPreco(entryPrice, ohlc.c[idx]);
+  if (aviso) note.innerHTML += `<br><strong>${aviso}</strong>`;
 }
 
 document.querySelectorAll('input[data-min]').forEach(campo => {
-  const erro = () => campo.value.trim() ? erroNumero(campo.value, Number(campo.dataset.min), Number(campo.dataset.max), 'inteiro' in campo.dataset) : '';
+  const erro = () => erroNumero(campo.value, Number(campo.dataset.min), Number(campo.dataset.max), 'inteiro' in campo.dataset, campo.required);
   campo.addEventListener('input', () => campo.setCustomValidity(erro()));
   // Ao sair do campo, mostra como o número foi entendido: 10000 vira 10.000.
   campo.addEventListener('change', () => { if (campo.value.trim() && !erro()) campo.value = textoNumero(numeroBr(campo.value)); });
@@ -3822,6 +3830,7 @@ window.addEventListener('load', () => {
         document.getElementById('aporteTime').value = parsed.time || '10:00';
         document.getElementById('aporteValor').value = textoNumero(Number(parsed.amount) || 5000);
         if (parsed.customPrice) document.getElementById('aportePreco').value = textoNumero(Number(parsed.customPrice));
+        ['aporteValor', 'aportePreco'].forEach(id => document.getElementById(id).dispatchEvent(new Event('input')));
       }
     }
   } catch (_) {}

@@ -41,6 +41,20 @@ class TestNumerosBr(unittest.TestCase):
         self.assertIn("vírgula", r[3])
         self.assertIn("de 0 a 30", r[4])
 
+    def test_campo_so_com_espacos_conta_como_vazio(self) -> None:
+        r = _rodar_js(FUNCOES, "return [erroNumero('   ', 1, 9, false, true), erroNumero('', 1, 9, false, true), erroNumero('  ', 1, 9, false, false)];")
+        self.assertEqual(r, ["Preencha este campo.", "Preencha este campo.", ""])
+        self.assertIn("campo.required", HTML)
+
+    def test_erro_de_campo_inteiro_nao_fala_em_virgula_decimal(self) -> None:
+        self.assertNotIn("vírgula", _rodar_js(FUNCOES, "return erroNumero('500', 1, 480, true);"))
+
+    def test_preco_pago_muito_longe_do_preco_do_dia_gera_aviso(self) -> None:
+        r = _rodar_js(FUNCOES + ["avisoPreco"], "return [avisoPreco(5622, 5.6), avisoPreco(0.05, 5.6), avisoPreco(5.622, 5.6), avisoPreco(12, 5.6)];")
+        self.assertIn("5,6", r[0])
+        self.assertTrue(r[1])
+        self.assertEqual(r[2:], ["", ""])
+
     def test_nenhum_campo_usa_o_leitor_do_navegador(self) -> None:
         self.assertNotIn('type="number"', HTML)
         for id_ in ("aporteValor", "aportePreco", "perfilValor", "perfilPerda", "rendaValor", "rendaMeses",
