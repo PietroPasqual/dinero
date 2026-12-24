@@ -191,6 +191,50 @@ class TestEntendimento(unittest.TestCase):
         self.assertIn("em geral não repetiu", r[0])
         self.assertEqual(r[1:], ["", ""])
 
+    def _constancia(self, estrategia: list[float], cdi: list[float]) -> dict:
+        return _rodar_js(["constancia"], f"return constancia({json.dumps(estrategia)}, {json.dumps(cdi)});")
+
+    def test_constancia_separa_as_metades_e_os_melhores_dias(self) -> None:
+        cdi = [100.0] * 101
+        # Ganha 10% em um único dia da primeira metade e depois perde 0,1% por dia na segunda.
+        eq = [100.0] * 20 + [110.0] * 31 + [110.0 * 0.999 ** k for k in range(1, 51)]
+        r = self._constancia(eq, cdi)
+        self.assertAlmostEqual(r["metades"][0], 10.0)
+        self.assertAlmostEqual(r["metades"][1], (0.999 ** 50 - 1) * 100)
+        self.assertAlmostEqual(r["semMelhores"], (eq[-1] / 1.1 / 100 - 1) * 100)
+
+    def test_constancia_usa_o_cdi_no_lugar_dos_melhores_dias(self) -> None:
+        cdi = [100 * 1.001 ** k for k in range(101)]
+        r = self._constancia([c * (1.05 if k >= 10 else 1) for k, c in enumerate(cdi)], cdi)
+        self.assertAlmostEqual(r["semMelhores"], 0.0)
+
+    def test_constancia_precisa_de_dias_suficientes(self) -> None:
+        self.assertIsNone(self._constancia([100.0] * 59, [100.0] * 59))
+
+    def test_frase_da_constancia(self) -> None:
+        r = _rodar_js(["fraseConstancia"], """return [{metades: [10.06, -1.9], semMelhores: -14.5}, {metades: [0.01, 2], semMelhores: 0.3}, null]
+            .map(fraseConstancia);""")
+        self.assertEqual(r[0], {"valor": "1 de 2", "texto": "Contra o CDI, antes do imposto: +10,1 p.p. na primeira metade e -1,9 p.p. "
+                                "na segunda. Se nos 5 melhores dias tivesse rendido só o CDI, a diferença total seria de -14,5 p.p."})
+        self.assertEqual(r[1]["valor"], "1 de 2")
+        zero = _rodar_js(["fraseConstancia"], "return fraseConstancia({metades: [-0.02, 0.6], semMelhores: -4.8});")
+        self.assertIn(" 0,0 p.p. na primeira metade", zero["texto"])
+        self.assertEqual(r[2], {"valor": "—", "texto": "São poucos dias para dizer."})
+
+    def test_aviso_conta_quando_a_vantagem_veio_de_uma_metade(self) -> None:
+        r = _rodar_js(["avisoPassado"], """return [[10, -2], [-2, 10], [3, 3], [-1, -1]]
+            .map(metades => avisoPassado(31, 25, {metades})).concat(avisoPassado(20, 25, {metades: [1, -1]}));""")
+        self.assertIn("só venceu o CDI na primeira metade do período", r[0])
+        self.assertIn("só venceu o CDI na segunda metade do período", r[1])
+        for texto in r[2:4]:
+            self.assertNotIn("metade", texto)
+        self.assertEqual(r[4], "")
+
+    def test_queda_diz_se_ja_voltou_ao_topo(self) -> None:
+        r = _rodar_js(["dataBr", "quandoVoltou"], """const d = ['2025-01-01', '2025-01-02', '2025-01-03'];
+            return [quandoVoltou([0, -5, 0], d), quandoVoltou([0, -5, -1], d), quandoVoltou([0, 0, 0], d)];""")
+        self.assertEqual(r, [" Voltou ao ponto mais alto em 03/01/2025.", " Ainda não voltou ao ponto mais alto.", ""])
+
     def test_opcoes_avancadas_ficam_recolhidas(self) -> None:
         extras = re.search(r'(?s)<details class="mais-camadas".*?</details>', HTML).group(0)
         self.assertEqual(re.findall(r'data-ov="(\w+)"', extras), ["bb", "donchian", "riskwall", "volcone"])

@@ -591,6 +591,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
         </table>
         <dl class="linhas">
           <div><dt>Diferença para o CDI, antes do imposto</dt><dd class="kpi-val" id="kpiExcess">—</dd><small id="kpiPctCdi">—</small></div>
+          <div><dt>Em quantas metades do período venceu o CDI</dt><dd class="kpi-val" id="kpiConstancia">—</dd><small id="kpiConstanciaTxt">—</small></div>
         </dl>
         <button id="irHelpBtn" class="mini-btn" type="button" style="margin-top:var(--e3);">Como o imposto é estimado?</button>
 
@@ -1632,7 +1633,7 @@ function recompute() {
       excessCdi: retPct - cdiPct,
       retLiq, cdiLiq, bhLiq,
       pctOfCdi: cdiPct > 0.01 ? (retPct / cdiPct) * 100 : 0,
-      avgExp, parada,
+      avgExp, parada, constancia: constancia(eq, cdiEq),
       feesPct: totalFees * 100,
       closedTrades,
     },
@@ -1665,8 +1666,36 @@ function fraseInvestido(pos, media) {
 function quantoCaiu(queda) {
   return queda > -0.05 ? 'menos de 0,1%' : `${queda.toFixed(1).replace('.', ',')}%`;
 }
-function avisoPassado(estrategia, cdi) {
-  return estrategia - cdi < 0.05 ? '' : 'Cuidado: isso já passou. Em estudos com fundos, quem rendeu mais no passado em geral não repetiu.';
+// A vantagem sobre o CDI se repetiu ou veio de um trecho? Tudo antes do imposto, em pontos percentuais.
+function constancia(eq, cdi) {
+  const n = eq.length;
+  if (n < 60) return null;
+  const meio = Math.floor((n - 1) / 2);
+  const dif = (a, b) => (eq[b] / eq[a] - cdi[b] / cdi[a]) * 100;
+  const vantagem = [];
+  for (let i = 1; i < n; i++) vantagem.push((eq[i] / eq[i - 1]) / (cdi[i] / cdi[i - 1]));
+  const melhores = vantagem.filter(v => v > 1).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a * b, 1);
+  return { metades: [dif(0, meio), dif(meio, n - 1)], semMelhores: (eq[n - 1] / eq[0] / melhores - cdi[n - 1] / cdi[0]) * 100 };
+}
+function fraseConstancia(c) {
+  if (!c) return { valor: '—', texto: 'São poucos dias para dizer.' };
+  const pp = v => (Math.abs(v) < 0.05 ? '0,0 p.p.' : `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')} p.p.`);
+  return {
+    valor: `${c.metades.filter(v => v >= 0.05).length} de 2`,
+    texto: `Contra o CDI, antes do imposto: ${pp(c.metades[0])} na primeira metade e ${pp(c.metades[1])} na segunda. Se nos 5 melhores dias tivesse rendido só o CDI, a diferença total seria de ${pp(c.semMelhores)}`,
+  };
+}
+function avisoPassado(estrategia, cdi, c) {
+  if (estrategia - cdi < 0.05) return '';
+  const venceu = c ? c.metades.map(v => v >= 0.05) : [];
+  const trecho = c && venceu[0] !== venceu[1] ? ` Aqui, antes do imposto, ela só venceu o CDI na ${venceu[0] ? 'primeira' : 'segunda'} metade do período.` : '';
+  return 'Cuidado: isso já passou. Em estudos com fundos, quem rendeu mais no passado em geral não repetiu.' + trecho;
+}
+function quandoVoltou(dd, datas) {
+  const fundo = dd.reduce((m, v, i) => (v < dd[m] ? i : m), 0);
+  if (!(dd[fundo] < 0)) return '';
+  const volta = dd.findIndex((v, i) => i > fundo && v >= 0);
+  return volta < 0 ? ' Ainda não voltou ao ponto mais alto.' : ` Voltou ao ponto mais alto em ${dataBr(datas[volta])}.`;
 }
 function dataBr(d) {
   return d.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
@@ -1744,6 +1773,7 @@ function renderResposta() {
   const nome = nomeEstrategia(document.getElementById('strategySelect').selectedOptions[0].textContent);
   const st = statusGates((EMBEDDED_DATA.gatesByKey || {})[`${state.asset}|${state.strategy}`]);
   const { aviso } = getActiveSeries();
+  const cuidado = avisoPassado(pct.estrategia, pct.cdi, m.constancia);
   const t = document.getElementById('respostaTitulo');
   if (t.textContent !== titulo) t.textContent = titulo;
   const comDatas = /^\d{4}-/.test(dates[0]);
@@ -1756,7 +1786,7 @@ function renderResposta() {
       <span class="regua-trilho"><span class="regua-barra" style="width:${larguras[chave].toFixed(2)}%;background:var(--${tom})"></span><span class="regua-marco" style="left:calc(${larguras.cdi.toFixed(2)}% - 2px)"></span></span>
       <span class="regua-valor"><strong>${fmtBRL(state.capital * (1 + pct[chave] / 100), 0)}</strong><span class="${pct[chave] >= 0 ? 'pos' : 'neg'}">${fmtPct(pct[chave], 1)}</span></span>
     </div>`).join('') + '<p class="regua-nota">O traço vertical marca o CDI: a barra da estratégia precisa passar dele.</p>'
-    + (avisoPassado(pct.estrategia, pct.cdi) ? `<p class="regua-aviso">${avisoPassado(pct.estrategia, pct.cdi)}</p>` : '')
+    + (cuidado ? `<p class="regua-aviso">${cuidado}</p>` : '')
     + (aviso ? `<p class="regua-nota">${aviso}</p>` : '');
   const selo = document.getElementById('verdictStatus');
   selo.textContent = st.aprovada ? 'Aprovada nos 4 Gates, só para simulação' : `${st.mesmoGrafico ? 'Não aprovada nos 4 Gates' : 'Sem teste diário nos 4 Gates'}: não use com dinheiro de verdade`;
@@ -1784,7 +1814,11 @@ function updateSidebarKPIs() {
   set('kpiExcess', (m.excessCdi >= 0 ? '+' : '') + virg(m.excessCdi, 2) + ' p.p.', 'kpi-val ' + (m.excessCdi >= 0 ? 'pos' : 'neg'));
   set('kpiPctCdi', 'Em pontos percentuais.' + (m.retPct > 0 && m.pctOfCdi > 0 ? ` A estratégia ganhou ${virg(m.pctOfCdi, 1)}% do que o CDI ganhou.` : ''));
   set('kpiDd', virg(m.maxDd, 2) + '%');
-  set('kpiDdDia', quandoCaiu(m.maxDd, m.maxDdDate));
+  const constante = fraseConstancia(m.constancia);
+  set('kpiConstancia', constante.valor);
+  set('kpiConstanciaTxt', constante.texto);
+  const volta = quandoVoltou(computed.dd, computed.dates);
+  set('kpiDdDia', quandoCaiu(m.maxDd, m.maxDdDate) + (volta && '.' + volta));
   set('kpiSharpe', virg(m.sharpeCdi, 2));
   set('kpiSortino', `Acima de zero, compensou mais que o CDI. Contando só as quedas (Sortino): ${virg(m.sortinoCdi, 2)}.`);
   set('kpiParada', fraseParada(m, m.parada, m.avgExp, m.cdiPct));
