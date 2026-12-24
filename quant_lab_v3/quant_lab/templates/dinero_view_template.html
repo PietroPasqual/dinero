@@ -228,6 +228,7 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .gates-verdict #gatesDate { font-size: var(--t1); font-weight: 400; color: var(--muted); }
 .gate-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--e3); padding: var(--e2) 0; border-top: 1px solid var(--border); }
 .gate-row small { display: block; font-size: var(--t1); color: var(--muted); }
+.gate-row .gate-faltou { color: var(--text); }
 .gate-pill, .b3-badge { padding: 2px var(--e2); border-radius: 6px; font-size: var(--t1); font-weight: 600; white-space: nowrap; }
 .gate-ok, .b3-badge.isento { color: var(--bull); background: var(--ok-bg); }
 .gate-fail { color: var(--bear); background: var(--bad-bg); }
@@ -319,12 +320,14 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
 }
 @media (max-width: 768px) {
   .topbar { display: grid; grid-template-columns: auto 1fr; gap: var(--e2); padding: var(--e2) var(--e3); }
-  .brand { margin: 0; font-size: var(--t3); }
+  .brand { margin: 0; font-size: var(--t3); white-space: nowrap; }
   .acoes { justify-content: flex-end; }
   .acoes { gap: 6px; }
-  .acoes .btn { min-height: 44px; padding: 0 9px; }
+  .acoes .btn { min-height: 44px; padding: 0 var(--e2); }
   .comparar { padding: var(--e3); }
   .cmp-table { font-size: var(--t1); }
+  .cmp-table th, .cmp-table td { padding-left: 5px; padding-right: 5px; }
+  .cmp-table :is(th, td):last-child { padding-right: 3px; }
   .search-trigger kbd, .disclaimer .so-largo { display: none; }
   .escolhas { order: 1; grid-column: 1 / -1; display: grid; gap: var(--e2); }
   .escolha { grid-template-columns: 76px minmax(0, 1fr); align-items: center; }
@@ -551,15 +554,15 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
     </main>
 
     <aside class="sidebar">
-      <div class="tabs">
-        <button class="tab-btn active" data-tab="metricsTab" type="button">Números</button>
-        <button class="tab-btn" data-tab="aporteTab" type="button">Meu Aporte</button>
-        <button class="tab-btn" data-tab="portfoliosTab" type="button">Carteiras</button>
-        <button class="tab-btn" data-tab="b3Tab" type="button">Bolsa (B3)</button>
-        <button class="tab-btn" data-tab="importTab" type="button">Abrir arquivo</button>
+      <div class="tabs" role="tablist" aria-label="Painel lateral">
+        <button id="metricsTabBtn" class="tab-btn active" role="tab" aria-selected="true" aria-controls="metricsTab" data-tab="metricsTab" type="button">Números</button>
+        <button id="aporteTabBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="aporteTab" data-tab="aporteTab" type="button" tabindex="-1">Meu Aporte</button>
+        <button id="portfoliosTabBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="portfoliosTab" data-tab="portfoliosTab" type="button" tabindex="-1">Carteiras</button>
+        <button id="b3TabBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="b3Tab" data-tab="b3Tab" type="button" tabindex="-1">Bolsa (B3)</button>
+        <button id="importTabBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="importTab" data-tab="importTab" type="button" tabindex="-1">Abrir arquivo</button>
       </div>
 
-      <div id="metricsTab" tabindex="-1" class="tab-panel active">
+      <div id="metricsTab" tabindex="-1" class="tab-panel active" role="tabpanel" aria-labelledby="metricsTabBtn">
         <h2 class="section-title">Quanto rendeu</h2>
         <table class="quadro">
           <thead><tr><th>No período todo</th><th>Antes do imposto</th><th>Depois do imposto</th></tr></thead>
@@ -628,7 +631,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
         </details>
       </div>
 
-      <div id="aporteTab" tabindex="-1" class="tab-panel">
+      <div id="aporteTab" tabindex="-1" class="tab-panel" role="tabpanel" aria-labelledby="aporteTabBtn">
         <h2 class="section-title">Acompanhar uma compra minha</h2>
         <div class="form-row">
           <div>
@@ -687,14 +690,14 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
         </div>
       </div>
 
-      <div id="portfoliosTab" class="tab-panel">
+      <div id="portfoliosTab" class="tab-panel" role="tabpanel" aria-labelledby="portfoliosTabBtn">
         <h2 class="section-title">6 carteiras com CDI, dólar e bitcoin</h2>
         <p class="section-nota">Os mesmos dias do painel, com o capital e a taxa que você escolheu.</p>
         <div class="port-list" id="portList"></div>
       </div>
 
 
-      <div id="b3Tab" class="tab-panel">
+      <div id="b3Tab" class="tab-panel" role="tabpanel" aria-labelledby="b3TabBtn">
         <h2 class="section-title">Ações e ETFs da bolsa</h2>
         <div class="kpi-grid" style="margin-bottom:var(--e3);">
           <div class="kpi">
@@ -716,7 +719,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
         <div class="port-list" id="b3CatalogList"></div>
       </div>
 
-      <div id="importTab" class="tab-panel">
+      <div id="importTab" class="tab-panel" role="tabpanel" aria-labelledby="importTabBtn">
         <h2 class="section-title">Abrir um arquivo de preços seu</h2>
         <div class="upload-box">
           <p>Abra um arquivo CSV com data, abertura, máxima, mínima e fechamento, em português ou inglês. Números como 1.234,56 são aceitos. O arquivo não sai do seu navegador.</p>
@@ -1650,6 +1653,32 @@ function fmtPct(v, dec = 2) {
 function testesGates(g) {
   return [g.g1_ok, g.g2_ok, g.g3_ok, g.g4_ok && g.bonferroni_passed !== false];
 }
+// As mesmas réguas de quant_lab/gates.py; um teste confere os dois lados.
+const REGUAS = {g1Pf: 1.15, g1Plato: 40, g2P: 0.01, g3Pf: 1.05, g3Operacoes: 30, g4P: 0.05};
+function faltouNosTestes(g) {
+  const num = (v, casas) => v.toFixed(casas).replace('.', ',');
+  const abaixo = p => `ficar abaixo de ${(p * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`;
+  const naoVenceu = ref => ref != null && g.g3_ret <= ref;
+  const semReferencia = g.g3_cdi == null && g.g3_bh == null && g.g3_mix == null;
+  const faltas = [
+    [g.g1_pf < REGUAS.g1Pf && `lucro ÷ perda de ${num(REGUAS.g1Pf, 2)}`,
+      g.g1_plato < REGUAS.g1Plato && `${REGUAS.g1Plato}% dos ajustes com lucro`],
+    [abaixo(REGUAS.g2P)],
+    [g.g3_trades < REGUAS.g3Operacoes && `ter pelo menos ${REGUAS.g3Operacoes} operações`,
+      g.g3_pf < REGUAS.g3Pf && `lucro ÷ perda de ${num(REGUAS.g3Pf, 2)} (foi ${num(Math.floor(g.g3_pf * 100 + 1e-9) / 100, 2)})`,
+      semReferencia && g.g3_ret <= 0 && 'ter lucro',
+      naoVenceu(g.g3_cdi) && 'render mais que o CDI',
+      naoVenceu(g.g3_bh) && 'render mais que só segurar',
+      naoVenceu(g.g3_mix) && 'render mais que a carteira parada'],
+    [abaixo(Math.min(g.bonferroni_alpha ?? REGUAS.g4P, REGUAS.g4P))],
+  ];
+  return testesGates(g).map((passou, i) => {
+    if (passou) return '';
+    const f = faltas[i].filter(Boolean);
+    if (!f.length) return 'cumprir todas as exigências do teste';
+    return f.length === 1 ? f[0] : `${f.slice(0, -1).join(', ')} e ${f.at(-1)}`;
+  });
+}
 function notaTentativas(g) {
   const regua = (g.bonferroni_alpha != null ? g.bonferroni_alpha : 0.05).toFixed(5).replace('.', ',');
   const n = g.tests_on_symbol || 1;
@@ -1670,7 +1699,7 @@ function renderGatesPanel() {
     rowsEl.innerHTML = `<div class="port-desc">Rode <code>python cli.py gates --market brasil_cdi --symbol ${state.asset} --strategy ${state.strategy} --interval 1d --days 1825</code> para auditar.</div>`;
     return;
   }
-  const st = statusGates(g), passou = testesGates(g);
+  const st = statusGates(g), passou = testesGates(g), faltou = faltouNosTestes(g);
   vEl.textContent = st.mesmoGrafico
     ? `Passou em ${passou.filter(Boolean).length} dos 4 testes`
     : `Sem teste diário. Abaixo, o teste em candles de ${g.interval}`;
@@ -1684,7 +1713,7 @@ function renderGatesPanel() {
   ];
   rowsEl.innerHTML = items.map((it, i) => `
     <div class="gate-row">
-      <span>${i + 1}. ${it.lbl}<small>${it.num.replace(/(\d)\.(\d)/g, '$1,$2')}</small></span>
+      <span>${i + 1}. ${it.lbl}<small>${it.num.replace(/(\d)\.(\d)/g, '$1,$2')}</small>${faltou[i] ? `<small class="gate-faltou">Faltou ${faltou[i]}</small>` : ''}</span>
       <span class="gate-pill ${it.ok ? 'gate-ok' : 'gate-fail'}">${it.ok ? 'Passou' : 'Não passou'}</span>
     </div>
   `).join('') + `
@@ -1919,6 +1948,37 @@ function prepCanvas(canvas) {
   return { ctx, w, h };
 }
 
+// Marcas em 1, 2 ou 5 vezes uma potência de dez, para o eixo mostrar valores redondos.
+function marcasEixo(menor, maior, quantas) {
+  const bruto = Math.max(maior - menor, 1e-12) / quantas;
+  const base = 10 ** Math.floor(Math.log10(bruto));
+  const f = bruto / base;
+  const passo = base * (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10);
+  const valores = [];
+  for (let k = Math.ceil(menor / passo - 1e-9); k <= Math.floor(maior / passo + 1e-9); k++) valores.push(Number((k * passo).toPrecision(12)));
+  return { valores, passo };
+}
+
+function casasDoPasso(passo) {
+  return Math.max(0, -Math.floor(Math.log10(passo) + 1e-9));
+}
+
+// Colunas presas ao pixel da tela: dias vizinhos encostam sem sobrepor, e um dia sozinho nunca some.
+function faixasDeDias(dias, largura, escala, investido) {
+  const px = v => Math.round(v * escala) / escala;
+  const faixas = [];
+  let ate = 0;
+  for (let i = 0; i < dias; i++) {
+    if (!investido(i)) continue;
+    const x = px(i * largura / dias);
+    const de = Math.max(x, ate), fim = Math.max(px((i + 1) * largura / dias), x + 1 / escala);
+    if (fim <= de) continue;
+    faixas.push([i, de, fim - de]);
+    ate = fim;
+  }
+  return faixas;
+}
+
 function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
   const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
@@ -1928,15 +1988,14 @@ function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
   ctx.font = `12px ${cor('fonte')}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  for (let i = 0; i <= ticks; i++) {
-    const frac = i / ticks;
-    const y = PAD_T + frac * plotH;
-    const val = maxV - frac * (maxV - minV);
+  const { valores, passo } = marcasEixo(minV, maxV, ticks);
+  for (const val of valores) {
+    const y = PAD_T + (maxV - val) / Math.max(maxV - minV, 1e-12) * plotH;
     ctx.beginPath();
     ctx.moveTo(PAD_L, y);
     ctx.lineTo(PAD_L + plotW, y);
     ctx.stroke();
-    ctx.fillText(fmtFn(val), PAD_L + plotW + 6, y);
+    ctx.fillText(fmtFn(val, passo), PAD_L + plotW + 6, y);
   }
 }
 
@@ -2003,13 +2062,9 @@ function renderMainPane() {
   if (state.overlays.signals) {
     ctx.save();
     ctx.fillStyle = cor('serie');
-    for (let i = start; i < end; i++) {
-      const wt = pos[i];
-      if (wt > 0.01) {
-        const x = PAD_L + (i - start) * step;
-        ctx.globalAlpha = 0.08 + wt * 0.16;
-        ctx.fillRect(x, PAD_T, Math.max(step, 1), plotH);
-      }
+    for (const [i, x, larg] of faixasDeDias(count, plotW, ctx.getTransform().a, i => pos[start + i] > 0.01)) {
+      ctx.globalAlpha = 0.08 + pos[start + i] * 0.16;
+      ctx.fillRect(PAD_L + x, PAD_T, larg, plotH);
     }
     ctx.restore();
   }
@@ -2202,9 +2257,7 @@ function renderProjection() {
   const xOf = passo => PAD_L + passo * plotW / vc.passos;
   const yOf = price => PAD_T + (max - price) / (max - min) * plotH;
 
-  drawGridY(ctx, w, h, min, max, value => value.toLocaleString('pt-BR', {
-    maximumFractionDigits: decimals,
-  }), 3);
+  drawGridY(ctx, w, h, min, max, (value, passo) => precoTela(value, Math.min(casasDoPasso(passo), decimals)), 3);
   ctx.fillStyle = cor('serie') + '42';
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(vc.p90[0]));
@@ -2246,7 +2299,7 @@ function renderEquityPane() {
   const pad = (maxV - minV) * 0.1 || 100;
   minV -= pad; maxV += pad;
 
-  drawGridY(ctx, w, h, minV, maxV, v => (v / 1000).toFixed(1).replace('.', ',') + ' mil', 3);
+  drawGridY(ctx, w, h, minV, maxV, (v, passo) => (v / 1000).toFixed(casasDoPasso(passo / 1000)).replace('.', ',') + ' mil', 4);
   drawLine(ctx, bhEq, start, end, plotW, plotH, minV, maxV, cor('amber'), 1.6);
   drawLine(ctx, cdiEq, start, end, plotW, plotH, minV, maxV, cor('cdi'), 2, [6, 3]);
   drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, cor('serie'), 2.4);
@@ -2268,14 +2321,12 @@ function renderAllocPane() {
     document.getElementById('allocLegenda').textContent = legendaAlocacao(state.useCdi);
     const caixa = cor('cdi') + '4d', risco = cor('serie');
     drawGridY(ctx, w, h, 0, 100, v => Math.round(v) + '%', 2);
-    for (let i = start; i < end; i++) {
-      const x = PAD_L + (i - start) * step;
-      const riskH = pos[i] * plotH;
-      const cashH = plotH - riskH;
-      ctx.fillStyle = caixa;
-      ctx.fillRect(x, PAD_T, Math.max(step, 1), cashH);
-      ctx.fillStyle = risco;
-      ctx.fillRect(x, PAD_T + cashH, Math.max(step, 1), riskH);
+    ctx.fillStyle = caixa;
+    ctx.fillRect(PAD_L, PAD_T, plotW, plotH);
+    ctx.fillStyle = risco;
+    for (const [i, x, larg] of faixasDeDias(count, plotW, ctx.getTransform().a, i => pos[start + i] > 0)) {
+      const riskH = pos[start + i] * plotH;
+      ctx.fillRect(PAD_L + x, PAD_T + plotH - riskH, larg, riskH);
     }
   } else {
     document.getElementById('allocTitle').textContent = 'Quedas da estratégia';
@@ -2283,7 +2334,7 @@ function renderAllocPane() {
     let minD = -1;
     for (let i = start; i < end; i++) if (dd[i] < minD) minD = dd[i];
     minD = Math.min(minD * 1.15, -2);
-    drawGridY(ctx, w, h, minD, 0, v => v.toFixed(0) + '%', 2);
+    drawGridY(ctx, w, h, minD, 0, (v, passo) => v.toFixed(casasDoPasso(passo)).replace('.', ',') + '%', 3);
     // Filled area under 0%
     ctx.save();
     ctx.fillStyle = cor('bear') + '38';
@@ -2512,11 +2563,24 @@ document.getElementById('closeProjectionBtn').addEventListener('click', () => {
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.toggle('active', b === btn);
+      b.setAttribute('aria-selected', b === btn);
+      b.tabIndex = b === btn ? 0 : -1;
+    });
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    btn.classList.add('active');
     document.getElementById(btn.dataset.tab).classList.add('active');
   });
+});
+
+document.querySelector('.tabs').addEventListener('keydown', (e) => {
+  const abas = [...document.querySelectorAll('.tab-btn')], atual = abas.indexOf(e.target);
+  const nova = { ArrowRight: atual + 1, ArrowLeft: atual - 1, Home: 0, End: abas.length - 1 }[e.key];
+  if (atual < 0 || nova === undefined) return;
+  e.preventDefault();
+  const aba = abas[(nova + abas.length) % abas.length];
+  aba.click();
+  aba.focus();
 });
 
 document.getElementById('capSlider').addEventListener('input', (e) => {

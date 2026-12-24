@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import sys
@@ -10,6 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from quant_lab import gates
+from quant_lab.view_export import _extract_gates_summary
 from tests.test_painel_correcoes import TEMPLATE, _rodar_js
 
 HTML = TEMPLATE.read_text(encoding="utf-8")
@@ -162,6 +165,101 @@ class TestEntendimento(unittest.TestCase):
     def test_resposta_vem_antes_do_grafico(self) -> None:
         self.assertLess(HTML.index('id="plainVerdict"'), HTML.index('id="mainCanvas"'))
         self.assertLess(HTML.index('id="mainCanvas"'), HTML.index('class="mkt-strip"'))
+
+
+class TestMotivoDaReprovacao(unittest.TestCase):
+    """O painel mostra a régua do GUIA.md e do AGENTS.md que cada teste não alcançou."""
+
+    BASE = {"g1_ok": False, "g1_pf": 1.3, "g1_plato": 80.0, "g2_ok": False, "g2_p": 0.03,
+            "g3_ok": False, "g3_pf": 1.2, "g3_ret": 44.83, "g3_trades": 40, "g3_cdi": 35.63, "g3_bh": 44.02, "g3_mix": 20.0,
+            "g4_ok": False, "g4_p": 0.2, "bonferroni_alpha": 0.00625, "bonferroni_passed": False}
+
+    def _faltou(self, **campos) -> list[str]:
+        return self._faltou_em([campos])[0]
+
+    def _faltou_em(self, rodadas: list[dict]) -> list[list[str]]:
+        reguas = re.search(r"(?m)^const REGUAS = .*?;$", HTML).group(0).replace("const REGUAS", "globalThis.REGUAS")
+        gs = json.dumps([{**self.BASE, **campos} for campos in rodadas])
+        return _rodar_js(["testesGates", "faltouNosTestes"], f"{reguas} return {gs}.map(faltouNosTestes);")
+
+    def test_reguas_do_painel_sao_as_do_motor(self) -> None:
+        r = json.loads(re.sub(r"(\w+):", r'"\1":', re.search(r"(?m)^const REGUAS = (.*?);$", HTML).group(1)))
+        minimo = inspect.signature(gates.run_four_gates).parameters["min_oos_trades"].default
+        self.assertEqual(r, {"g1Pf": gates.G1_MIN_PF, "g1Plato": gates.G1_MIN_PLATEAU * 100, "g2P": gates.G2_ALPHA,
+                             "g3Pf": gates.G3_MIN_PF, "g3Operacoes": minimo, "g4P": gates.G4_ALPHA})
+
+    def test_poucas_operacoes_aparecem_mesmo_quando_rendeu_mais(self) -> None:
+        self.assertEqual(self._faltou(g3_trades=2)[2], "ter pelo menos 30 operações")
+
+    def test_lista_todas_as_reguas_que_faltaram_no_teste_3(self) -> None:
+        self.assertEqual(self._faltou(g3_trades=5, g3_pf=0.883, g3_ret=10.0)[2],
+                         "ter pelo menos 30 operações, lucro ÷ perda de 1,05 (foi 0,88), render mais que o CDI, "
+                         "render mais que só segurar e render mais que a carteira parada")
+
+    def test_ultimo_motivo_com_virgula_decimal_tambem_leva_e(self) -> None:
+        self.assertEqual(self._faltou(g3_trades=21, g3_pf=0.883)[2],
+                         "ter pelo menos 30 operações e lucro ÷ perda de 1,05 (foi 0,88)")
+
+    def test_prejuizo_sem_comparacao_gravada(self) -> None:
+        self.assertEqual(self._faltou(g3_ret=-3.0, g3_cdi=None, g3_bh=None, g3_mix=None)[2], "ter lucro")
+
+    def test_treino_e_sorte(self) -> None:
+        f = self._faltou(g1_pf=1.112, g1_plato=33.3)
+        self.assertEqual(f[0], "lucro ÷ perda de 1,15 e 40% dos ajustes com lucro")
+        self.assertEqual(f[1], "ficar abaixo de 1%")
+        self.assertEqual(f[3], "ficar abaixo de 0,625%")
+
+    def test_regua_do_teste_4_nunca_passa_de_5_por_cento(self) -> None:
+        self.assertEqual(self._faltou(bonferroni_alpha=0.2)[3], "ficar abaixo de 5%")
+
+    def test_teste_que_passou_nao_tem_motivo_e_reprovado_sempre_tem(self) -> None:
+        self.assertEqual(self._faltou(g1_ok=True, g2_ok=True, g3_ok=True, g4_ok=True, bonferroni_passed=True), ["", "", "", ""])
+        self.assertTrue(all(self._faltou()))
+
+    def test_todas_as_rodadas_gravadas_tem_motivo(self) -> None:
+        rodadas = _extract_gates_summary()
+        for (chave, g), motivos in zip(rodadas.items(), self._faltou_em(list(rodadas.values()))):
+            passou = [g["g1_ok"], g["g2_ok"], g["g3_ok"], g["g4_ok"] and g["bonferroni_passed"]]
+            self.assertEqual([not m for m in motivos], passou, chave)
+
+
+class TestGraficos(unittest.TestCase):
+    def _marcas(self, menor: float, maior: float, n: int) -> dict:
+        return _rodar_js(["marcasEixo"], f"return marcasEixo({menor}, {maior}, {n});")
+
+    def test_eixo_usa_valores_redondos_dentro_do_grafico(self) -> None:
+        self.assertEqual(self._marcas(206866, 716121, 5)["valores"], [300000, 400000, 500000, 600000, 700000])
+        self.assertEqual(self._marcas(3200, 13900, 4)["valores"], [4000, 6000, 8000, 10000, 12000])
+        self.assertEqual(self._marcas(0, 100, 2)["valores"], [0, 50, 100])
+
+    def test_eixo_tem_marcas_em_qualquer_escala(self) -> None:
+        for menor, maior in ((5.61, 5.72), (0.0001, 0.00013), (-34.8, 0), (99, 101), (9990, 10010)):
+            for n in (2, 3, 5):
+                v = self._marcas(menor, maior, n)["valores"]
+                self.assertTrue(2 <= len(v) <= 9, (menor, maior, n, v))
+                self.assertTrue(all(menor - 1e-9 <= x <= maior + 1e-9 for x in v))
+
+    def test_casas_do_eixo_bastam_para_o_passo(self) -> None:
+        self.assertEqual(_rodar_js(["casasDoPasso"], "return [2000, 1, 0.5, 0.2, 0.05, 0.001].map(casasDoPasso);"), [0, 0, 1, 1, 2, 3])
+
+    def test_dias_vizinhos_nao_se_sobrepoem_nem_deixam_fresta(self) -> None:
+        for largura in (278, 877):
+            r = _rodar_js(["faixasDeDias"], f"return faixasDeDias(730, {largura}, 2, i => i < 700 || i === 715);")
+            for (_, x, w), (_, x2, _w2) in zip(r[:-2], r[1:-1]):
+                self.assertAlmostEqual(x + w, x2)
+            self.assertGreaterEqual(r[-1][2], 0.5)
+            self.assertEqual(r[-1][0], 715)
+
+
+class TestAbas(unittest.TestCase):
+    def test_abas_dizem_qual_esta_aberta(self) -> None:
+        self.assertIn('<div class="tabs" role="tablist"', HTML)
+        abas = re.findall(r'<button id="(\w+)" class="tab-btn[^"]*" role="tab" aria-selected="(\w+)" aria-controls="(\w+)" data-tab="(\w+)"([^>]*)>', HTML)
+        self.assertEqual(len(abas), 5)
+        self.assertEqual([a[1] for a in abas], ["true"] + ["false"] * 4)
+        for ident, _, controla, alvo, _ in abas:
+            self.assertEqual(controla, alvo)
+            self.assertRegex(HTML, rf'<div id="{alvo}"[^>]*role="tabpanel" aria-labelledby="{ident}"')
 
 
 if __name__ == "__main__":
