@@ -25,11 +25,23 @@ class TestTutorial(unittest.TestCase):
     def test_linguagem_simples_e_sem_indicar_compra(self) -> None:
         for termo in ("python", "pine script", "atr", "muralha", "paradigma", "compre", "invista", "recomendamos"):
             self.assertNotRegex(PASSOS.lower(), rf"\b{termo}\b")
-        self.assertIn("não provada", PASSOS)
+        self.assertIn("Se não aparecer <strong>aprovada nos 4 Gates</strong>", PASSOS)
+        self.assertIn("perder valor se vendido antes", PASSOS)
 
     def test_contador_inicial_bate_com_o_numero_de_passos(self) -> None:
         total = len(re.findall(r"\btitle:", PASSOS))
         self.assertIn(f'id="tutCounter" class="mono" style="color:var(--muted);">1 / {total}<', HTML)
+
+    def test_botao_principal_e_legivel_no_tema_claro(self) -> None:
+        self.assertRegex(HTML, r"body\.light-theme \.btn\.active[^{]*\{ background:#174a78; color:#fff;")
+
+    def test_teclado_comeca_no_tutorial_e_a_busca_nao_abre_atras(self) -> None:
+        abrir = HTML[HTML.index("getElementById('tutorialBtn').addEventListener"):][:300]
+        self.assertIn("nextTutBtn').focus()", abrir)
+        self.assertIn("if (!document.getElementById('tutorialModal').classList.contains('open')) openCmdModal();", HTML)
+
+    def test_busca_por_risco_encontra_o_limite(self) -> None:
+        self.assertIn("limite de risco", re.search(r"(?ms)^function buildCmdEntries\(.*?^\}$", HTML).group(0))
 
     def test_busca_encontra_as_janelas(self) -> None:
         busca = re.search(r"(?ms)^function buildCmdEntries\(.*?^\}$", HTML).group(0)

@@ -1106,7 +1106,7 @@ body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-t
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
 body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
-body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut, body.light-theme #perfilForm .btn, body.light-theme #rendaForm .btn { background:#174a78; color:#fff; border-color:#174a78; }
+body.light-theme .btn.active, body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut { background:#174a78; color:#fff; border-color:#174a78; }
 body.light-theme .disclaimer b { color:inherit; }
 body.light-theme .section-title { color:#475569; }
 body.light-theme .cmp-row.active-row { background:#e1edff; color:#17253a; }
@@ -3258,7 +3258,7 @@ function setB3Btn(activeId) {
 const TUT_STEPS = [
   {
     title: '1. Comece pelo dinheiro seguro',
-    body: 'O botão <strong>CDB, LCI ou Tesouro?</strong> mostra quanto sobra de cada um depois do imposto. Você digita as taxas que o seu banco oferece. No Brasil, o CDI é a comparação mais importante: um investimento com risco só valeu a pena se rendeu mais que ele.'
+    body: 'O botão <strong>CDB, LCI ou Tesouro?</strong> mostra quanto sobra de cada um depois do imposto. Você digita as taxas que o seu banco oferece. No Brasil, o CDI é a comparação mais importante: um investimento com risco só valeu a pena se rendeu mais que ele. Atenção: o Tesouro IPCA+ pode perder valor se vendido antes do vencimento.'
   },
   {
     title: '2. Descubra o seu limite de risco',
@@ -3270,7 +3270,7 @@ const TUT_STEPS = [
   },
   {
     title: '4. Teste uma estratégia sem dinheiro de verdade',
-    body: 'Escolha o ativo e a estratégia no topo e leia a faixa <strong>Leitura rápida</strong>. Se aparecer <strong>não provada</strong>, o resultado pode ter sido sorte: não use com dinheiro real. O cartão <strong>Vale a pena entrar e sair?</strong> compara a estratégia com uma carteira parada.'
+    body: 'Escolha o ativo e a estratégia no topo e leia a faixa <strong>Leitura rápida</strong>. Se não aparecer <strong>aprovada nos 4 Gates</strong>, o resultado pode ter sido sorte: não use com dinheiro real. Mesmo aprovada, continua sendo uma simulação. O cartão <strong>Vale a pena entrar e sair?</strong> compara a estratégia com uma carteira parada.'
   },
   {
     title: '5. Entenda o gráfico e use os seus dados',
@@ -3290,16 +3290,21 @@ document.getElementById('tutorialBtn').addEventListener('click', () => {
   tutIdx = 0;
   renderTut();
   document.getElementById('tutorialModal').classList.add('open');
+  document.getElementById('nextTutBtn').focus();
 });
-document.getElementById('closeTutBtn').addEventListener('click', () => {
-  document.getElementById('tutorialModal').classList.remove('open');
-});
+function fecharTutorial() {
+  const modal = document.getElementById('tutorialModal');
+  if (!modal.classList.contains('open')) return;
+  modal.classList.remove('open');
+  document.getElementById('tutorialBtn').focus();
+}
+document.getElementById('closeTutBtn').addEventListener('click', fecharTutorial);
 document.getElementById('prevTutBtn').addEventListener('click', () => {
   if (tutIdx > 0) { tutIdx--; renderTut(); }
 });
 document.getElementById('nextTutBtn').addEventListener('click', () => {
   if (tutIdx < TUT_STEPS.length - 1) { tutIdx++; renderTut(); }
-  else document.getElementById('tutorialModal').classList.remove('open');
+  else fecharTutorial();
 });
 
 
@@ -3597,8 +3602,10 @@ function buildCmdEntries() {
     { label: 'BTC/BRL · Spot Bitcoin em Reais', tag: 'ATIVO', act: () => selectAssetQuick('BTCBRL') },
     { label: 'USDT/BRL · Dólar Digital em Reais', tag: 'ATIVO', act: () => selectAssetQuick('USDTBRL') },
   ];
-  ['perfilBtn', 'longoBtn', 'rendaBtn'].map(id => document.getElementById(id))
-    .forEach(btn => entries.push({ label: btn.textContent, tag: 'AJUDA', act: () => btn.click() }));
+  [['perfilBtn', 'limite de risco'], ['longoBtn', 'histórico, muitos anos'], ['rendaBtn', 'renda fixa, LCA, IPCA+']].forEach(([id, assunto]) => {
+    const btn = document.getElementById(id);
+    entries.push({ label: `${btn.textContent} (${assunto})`, tag: 'AJUDA', act: () => btn.click() });
+  });
   Array.from(document.getElementById('strategySelect').options).forEach(opt => {
     entries.push({
       label: opt.textContent,
@@ -3658,10 +3665,10 @@ window.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    openCmdModal();
+    if (!document.getElementById('tutorialModal').classList.contains('open')) openCmdModal();
   } else if (e.key === 'Escape') {
     document.getElementById('cmdModal').classList.remove('open');
-    document.getElementById('tutorialModal').classList.remove('open');
+    fecharTutorial();
   }
 });
 

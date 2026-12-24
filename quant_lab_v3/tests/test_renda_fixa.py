@@ -50,7 +50,9 @@ class TestComparador(unittest.TestCase):
             self.assertIsNone(_comparar(m), m)
 
     def test_botao_dos_formularios_e_legivel_no_tema_claro(self) -> None:
-        self.assertIn("body.light-theme #rendaForm .btn", TEMPLATE.read_text(encoding="utf-8"))
+        html = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('<button class="btn active" type="submit">Comparar</button>', html)
+        self.assertIn("body.light-theme .btn.active,", html)
 
     def test_avisos_de_prazo_fgc_e_renovacao(self) -> None:
         trecho = re.search(r'(?s)<dialog id="rendaDialog".*?</dialog>', TEMPLATE.read_text(encoding="utf-8")).group(0)
