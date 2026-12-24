@@ -22,6 +22,7 @@ import pandas as pd
 
 from quant_lab.b3 import baixar_historico_fechado, calcular_market_breadth, carregar_etfs_b3_salvos, listar_catalogo_b3, recortar_historico_confiavel, sincronizar_etfs_b3, validar_carteira_b3_cdi
 from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
+from quant_lab.expectativas import baixar_focus, mais_recente
 from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html, selic_oficial_das_barras
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
@@ -384,14 +385,21 @@ def _executar(args: argparse.Namespace) -> None:
             current = json.loads(match.group(1))
             if previous and current["dates"][-1] < previous["dates"][-1]:
                 raise SystemExit("Atualização recusada: dados recebidos anteriores aos dados publicados.")
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+            try:
+                focus = baixar_focus(today)
+                print(f"   • {'FOCUS':16s}: OK ({focus['data']})")
+            except Exception as exc:  # sem a pesquisa nova, o painel segue com a última que tem
+                focus = None
+                print(f"   • {'FOCUS':16s}: mantida a última pesquisa ({exc})")
+            current["focus"] = mais_recente(current["focus"], (previous or {}).get("focus"), focus)
+            if previous and not Path("experiments/journal.jsonl").exists():
+                current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
             if previous:
-                if not Path("experiments/journal.jsonl").exists():
-                    current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
-                from datetime import datetime
-                from zoneinfo import ZoneInfo
-                today = datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()
-                _reaproveitar_ativos_anteriores(current, previous, today)
-                html = html[:match.start(1)] + json.dumps(current, separators=(",", ":")) + html[match.end(1):]
+                _reaproveitar_ativos_anteriores(current, previous, today.isoformat())
+            html = html[:match.start(1)] + json.dumps(current, separators=(",", ":")) + html[match.end(1):]
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(html, encoding="utf-8")
         print(f"\nDinero View regenerado em: {target}")

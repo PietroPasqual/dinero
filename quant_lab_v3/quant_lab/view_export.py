@@ -13,6 +13,7 @@ import pandas as pd
 
 from .b3 import B3_CATALOG, carregar_etfs_b3_salvos
 from .brasil import carregar_base_brasil_melhor, fetch_bcb_series_sgs
+from .expectativas import ARQUIVO as ARQUIVO_FOCUS
 from .engine import BacktestConfig
 from .gates import vantagem_minima_detectavel
 from .journal import load_experiments
@@ -203,6 +204,7 @@ def _build_dinero_view_html(
         "gatesByKey": _extract_gates_summary(),
         "quedas": _piores_quedas(),
         "longoPrazo": _longo_prazo(),
+        "focus": json.loads(ARQUIVO_FOCUS.read_text(encoding="utf-8")),
         "dataSourceMode": source_mode,
         "provenance": _compute_provenance(),
     }

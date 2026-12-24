@@ -43,7 +43,13 @@ class TestComparador(unittest.TestCase):
         self.assertEqual(len(_comparar("{ ipcaTaxa: 7 }")["opcoes"]), 2)
         ipca = _comparar("{ ipcaTaxa: 7, inflacao: 4, meses: 24 }")["opcoes"][2]
         ganho = 10000 * ((1.07 * 1.04) ** 2 - 1)
-        self.assertAlmostEqual(ipca["liquido"], 10000 + ganho * 0.85, places=6)
+        # Custódia da B3: 0,20% ao ano sobre o saldo, somada mês a mês.
+        custodia = sum(10000 * (1.07 * 1.04) ** ((m + 0.5) / 12) * 0.002 / 12 for m in range(24))
+        self.assertAlmostEqual(ipca["custodia"], custodia, places=1)
+        self.assertAlmostEqual(ipca["imposto"], ganho * 0.15, places=6)
+        self.assertAlmostEqual(ipca["liquido"], 10000 + ganho * 0.85 - ipca["custodia"], places=6)
+        parado = _comparar("{ ipcaTaxa: 0, inflacao: 0 }")["opcoes"][2]
+        self.assertAlmostEqual(parado["liquido"], 9980, places=6)
 
     def test_entrada_invalida_nao_da_resultado(self) -> None:
         for m in ("{ valor: 0 }", "{ valor: NaN }", "{ meses: 0 }", "{ cdbPct: NaN }", "{ lciPct: -1 }", "{ cdiDia: 0 }"):

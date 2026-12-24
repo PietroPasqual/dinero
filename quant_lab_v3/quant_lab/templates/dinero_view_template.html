@@ -1622,10 +1622,11 @@ body.light-theme #dataFreshness { color:#475569; }
         <input id="rendaIpca" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="30"></label>
       <label>E qual inflação você espera? (% ao ano, só para o IPCA+)
         <input id="rendaInflacao" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="50"></label>
+      <p id="rendaInflacaoDica"></p>
       <button class="btn active" type="submit">Comparar</button>
     </form>
     <div id="rendaResultado" aria-live="polite"></div>
-    <p>A conta supõe que o CDI fique como está até o fim. Se os juros caírem, CDB e LCI rendem menos. O Tesouro IPCA+ só garante a taxa no vencimento: vendido antes do vencimento, pode dar prejuízo. Ele também paga uma taxa de custódia, que não está na conta.</p>
+    <p>Ninguém sabe onde os juros vão estar. Se caírem, CDB e LCI rendem menos. O Tesouro IPCA+ só garante a taxa no vencimento: vendido antes do vencimento, pode dar prejuízo. A conta já desconta a taxa de custódia da B3, de 0,20% ao ano.</p>
     <p>CDB, LCI e LCA têm proteção do FGC até R$ 250 mil por pessoa em cada instituição ou conglomerado, com teto de R$ 1 milhão a cada 4 anos. Podem não permitir resgate antecipado, e LCI e LCA costumam ter prazo mínimo de alguns meses.</p>
     <p>Para o imposto da LCI e da LCA, vale a data de emissão com o pagamento concluído. Uma renovação automática em 2027 pode contar como título novo e pagar os 5%. Confirme com o banco.</p>
     <p>É uma conta para comparar, não é recomendação de investimento.</p>
@@ -2161,22 +2162,42 @@ function aliquotaRendaFixa(dias) {
   return dias <= 180 ? 0.225 : dias <= 360 ? 0.20 : dias <= 720 ? 0.175 : 0.15;
 }
 
+// O Tesouro também paga à B3 0,20% ao ano de custódia sobre o saldo.
 // CDB e Tesouro pagam a tabela regressiva. LCI e LCA emitidas a partir de 1/1/2027 pagam 5% (Lei 15.588/2026).
 function compararRendaFixa({ valor, meses, cdiDia, cdbPct, lciPct, lciNova, ipcaTaxa, inflacao }) {
   if (![valor, meses, cdiDia, cdbPct, lciPct].every(x => Number.isFinite(x) && x > 0)) return null;
   const anos = meses / 12, uteis = 252 * anos, aliquota = aliquotaRendaFixa(anos * 365);
-  const opcao = (nome, fator, imp) => {
-    const imposto = valor * (fator - 1) * imp, liquido = valor * fator - imposto;
-    return { nome, imposto, liquido, anualLiq: (Math.pow(liquido / valor, 1 / anos) - 1) * 100 };
+  const opcao = (nome, fator, imp, taxa = 0) => {
+    const saldoMedio = valor * (Math.abs(fator - 1) < 1e-9 ? 1 : (fator - 1) / Math.log(fator));
+    const imposto = valor * (fator - 1) * imp, custodia = saldoMedio * taxa * anos, liquido = valor * fator - imposto - custodia;
+    return { nome, imposto, custodia, liquido, anualLiq: (Math.pow(liquido / valor, 1 / anos) - 1) * 100 };
   };
   const cdi = pct => Math.pow(1 + cdiDia * pct / 100, uteis);
   const opcoes = [opcao(`CDB a ${cdbPct}% do CDI`, cdi(cdbPct), aliquota), opcao(`LCI ou LCA a ${lciPct}% do CDI`, cdi(lciPct), lciNova ? 0.05 : 0)];
   if (Number.isFinite(ipcaTaxa) && Number.isFinite(inflacao)) {
-    opcoes.push(opcao(`Tesouro IPCA + ${ipcaTaxa}%`, Math.pow((1 + ipcaTaxa / 100) * (1 + inflacao / 100), anos), aliquota));
+    opcoes.push(opcao(`Tesouro IPCA + ${ipcaTaxa}%`, Math.pow((1 + ipcaTaxa / 100) * (1 + inflacao / 100), anos), aliquota, 0.002));
   }
   // CDB que empata com a LCI depois do imposto.
   const bruto = 1 + (opcoes[1].liquido / valor - 1) / (1 - aliquota);
   return { opcoes, aliquota, cdbEquivalente: (Math.pow(bruto, 1 / uteis) - 1) / cdiDia * 100 };
+}
+
+// CDI médio por dia útil se a Selic seguir a mediana do Focus, em linha reta entre os fins de ano.
+// Depois do último ano da pesquisa, repete o último valor. O CDI fica 0,10 ponto abaixo da meta da Selic.
+function cdiEsperado({ meses, focus, hoje }) {
+  if (!focus || !Object.keys(focus.selic || {}).length || !(meses > 0)) return null;
+  const dia = d => Date.parse(d + 'T00:00:00Z') / 86400000, inicio = dia(hoje);
+  if (!(inicio - dia(focus.data) <= 90)) return null;
+  const pontos = [[dia(focus.data), focus.meta], ...Object.keys(focus.selic).sort().map(a => [dia(a + '-12-31'), focus.selic[a]])];
+  const selicEm = d => {
+    const i = pontos.findIndex(p => p[0] >= d);
+    if (i <= 0) return i < 0 ? pontos[pontos.length - 1][1] : pontos[0][1];
+    const [d0, s0] = pontos[i - 1], [d1, s1] = pontos[i];
+    return s0 + (s1 - s0) * (d - d0) / (d1 - d0);
+  };
+  let soma = 0;
+  for (let m = 0; m < meses; m++) soma += Math.log(1 + (selicEm(inicio + (m + 0.5) * 365.25 / 12) - 0.10) / 100);
+  return Math.exp(soma / meses / 252) - 1;
 }
 
 function regraIr(asset) {
@@ -3575,24 +3596,41 @@ document.getElementById('perfilForm').addEventListener('submit', e => {
 document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
 
 const rendaDialog = document.getElementById('rendaDialog');
+function textoJuros(focus, meses) {
+  const v = (x, d) => x.toFixed(d).replace('.', ','), ultimo = new Date().getFullYear() + Math.ceil(meses / 12);
+  const anos = Object.keys(focus.selic).sort(), usados = anos.filter((a, i) => i === 0 || +a <= ultimo).slice(0, 3);
+  const e = focus.erro;
+  return `O mercado espera a Selic em ${usados.map(a => `${v(focus.selic[a], 2)}% no fim de ${a}`).join(', ').replace(/, ([^,]*,[^,]*)$/, ' e $1')}. A meta de hoje é ${v(focus.meta, 2)}%. `
+    + `A fonte é a pesquisa Focus do Banco Central, de ${focus.data.split('-').reverse().join('/')}. Ela costuma errar: com um ano de antecedência, em média ${v(e['1'].medio, 1)} pontos; com dois anos, ${v(e['2'].medio, 1)} pontos (${focus.erroPeriodo.join(' a ')}).`;
+}
+
 function mostrarRenda() {
   const num = id => numeroBr(document.getElementById(id).value);
   const cdiDia = selicDiariaAtual(), virg = (x, d) => x.toFixed(d).replace('.', ',');
-  const r = compararRendaFixa({
+  const entrada = {
     valor: num('rendaValor'), meses: num('rendaMeses'), cdiDia, cdbPct: num('rendaCdb'), lciPct: num('rendaLci'),
     lciNova: document.getElementById('rendaLciNova').value === 'sim', ipcaTaxa: num('rendaIpca'), inflacao: num('rendaInflacao'),
-  });
+  };
+  const r = compararRendaFixa(entrada);
   const saida = document.getElementById('rendaResultado');
   if (!r) { saida.innerHTML = '<p>Confira os valores: todos precisam ser maiores que zero.</p>'; return; }
-  const linhas = r.opcoes.slice().sort((a, b) => b.liquido - a.liquido)
-    .map(o => `<tr><td>${o.nome.replaceAll('.', ',')}</td><td>${fmtBRL(o.imposto, 0)}</td><td>${fmtBRL(o.liquido, 0)}</td><td>${virg(o.anualLiq, 1)}%</td></tr>`);
+  const tabela = opcoes => `<table><thead><tr><th>Opção</th><th>Imposto e taxa</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${opcoes.slice().sort((a, b) => b.liquido - a.liquido)
+    .map(o => `<tr><td>${o.nome.replaceAll('.', ',')}</td><td>${fmtBRL(o.imposto + o.custodia, 0)}</td><td>${fmtBRL(o.liquido, 0)}</td><td>${virg(o.anualLiq, 1)}%</td></tr>`).join('')}</tbody></table>`;
+  const focus = EMBEDDED_DATA.focus, esperado = cdiEsperado({ meses: entrada.meses, focus, hoje: new Date().toISOString().slice(0, 10) });
+  const cenario = esperado ? `<p><strong>Se os juros seguirem a previsão do mercado:</strong></p>${tabela(compararRendaFixa({ ...entrada, cdiDia: esperado }).opcoes)}<p>${textoJuros(focus, entrada.meses)}</p>` : '';
   const faltou = r.opcoes.length < 3 && (num('rendaIpca') >= 0 || num('rendaInflacao') >= 0);
-  saida.innerHTML = `<p>Para <strong>${fmtBRL(num('rendaValor'), 2)}</strong> por ${num('rendaMeses')} ${num('rendaMeses') === 1 ? 'mês' : 'meses'}:</p>
-    <table><thead><tr><th>Opção</th><th>Imposto</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+  saida.innerHTML = `<p>Para <strong>${fmtBRL(num('rendaValor'), 2)}</strong> por ${num('rendaMeses')} ${num('rendaMeses') === 1 ? 'mês' : 'meses'}, <strong>se os juros ficarem como estão</strong>:</p>
+    ${tabela(r.opcoes)}
+    ${cenario}
     <p>Neste prazo, essa LCI ou LCA empata com um CDB de <strong>${virg(r.cdbEquivalente, 0)}% do CDI</strong>. O CDB e o Tesouro pagam ${virg(r.aliquota * 100, 1)}% de imposto sobre o ganho.</p>
-    <p>CDI usado: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
+    <p>CDI usado na primeira conta: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
 }
-document.getElementById('rendaBtn').addEventListener('click', () => rendaDialog.showModal());
+document.getElementById('rendaBtn').addEventListener('click', () => {
+  const f = EMBEDDED_DATA.focus, anos = f ? Object.keys(f.ipca).sort().slice(0, 2) : [];
+  document.getElementById('rendaInflacaoDica').textContent = anos.length
+    ? `Para comparar: o mercado espera inflação de ${anos.map(a => `${f.ipca[a].toFixed(1).replace('.', ',')}% em ${a}`).join(' e ')} (Focus).` : '';
+  rendaDialog.showModal();
+});
 document.getElementById('rendaFechar').addEventListener('click', () => rendaDialog.close());
 document.getElementById('rendaForm').addEventListener('submit', e => {
   e.preventDefault();
