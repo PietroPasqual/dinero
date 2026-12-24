@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import inspect
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import numpy as np
 import pandas as pd
+
+from .engine import PREGOES_POR_ANO_B3
 
 
 def _ema(values: np.ndarray, period: int) -> np.ndarray:
@@ -511,6 +514,7 @@ def vol_target_cdi_br_positions(
     target_vol_pct: float = 12.0,
     max_weight: float = 0.50,
     deadband: float = 0.05,
+    bars_per_year: float = 365.0,
 ) -> np.ndarray:
     """Paradigma Multimercado Quant BR: aloca peso contínuo `target_vol / vol_realizada` (até max_weight)
     somente acima da EMA macro; o restante `(1 - w)` permanece remunerado em CDI/Selic.
@@ -526,7 +530,7 @@ def vol_target_cdi_br_positions(
     log_ret = np.zeros(n, dtype=float)
     log_ret[1:] = np.log(np.maximum(close[1:], 1e-12) / np.maximum(close[:-1], 1e-12))
     vol_daily = _rolling_std(log_ret, vol_window)
-    ann_vol = vol_daily * np.sqrt(365.0)
+    ann_vol = vol_daily * np.sqrt(bars_per_year)
     target_vol = target_vol_pct / 100.0
 
     current = 0.0
@@ -549,6 +553,7 @@ def dual_momentum_cdi_br_positions(
     cdi_annual_pct: float = 14.1,
     hurdle_pct: float = 2.0,
     max_weight: float = 0.50,
+    bars_per_year: float = 365.0,
 ) -> np.ndarray:
     """Dual Momentum Tropicalizado (Hurdle CDI): só entra no ativo (até max_weight) quando seu retorno
     na janela supera o CDI acumulado no mesmo prazo + margem de segurança; senão fica 100% no CDI.
@@ -559,7 +564,7 @@ def dual_momentum_cdi_br_positions(
     if lookback < 5 or lookback >= n:
         return pos
 
-    cdi_window = (1.0 + cdi_annual_pct / 100.0) ** (lookback / 365.0) - 1.0
+    cdi_window = (1.0 + cdi_annual_pct / 100.0) ** (lookback / bars_per_year) - 1.0
     enter_thr = cdi_window + (hurdle_pct / 100.0)
     exit_thr = cdi_window - (hurdle_pct / 200.0)
 
@@ -611,6 +616,7 @@ def cppi_piso_cdi_br_positions(
     multiplier: float = 2.0,
     max_weight: float = 0.40,
     deadband: float = 0.03,
+    bars_per_year: float = 365.0,
 ) -> np.ndarray:
     """CPPI Brasileiro (Seguro de Piso sobre Selic): preserva um piso móvel (ex.: 92% do pico) e aloca
     `multiplier * colchão` no ativo de risco. Se o ativo cai, a exposição encolhe suavemente até 0% (100% CDI).
@@ -625,7 +631,7 @@ def cppi_piso_cdi_br_positions(
     eq = 1.0
     peak = 1.0
     current = 0.0
-    cdi_bar = (1.141 ** (1.0 / 365.0)) - 1.0
+    cdi_bar = (1.141 ** (1.0 / bars_per_year)) - 1.0
     for i in range(warmup, n):
         if i > warmup:
             r_asset = close[i] / max(close[i - 1], 1e-12) - 1.0
@@ -949,4 +955,11 @@ def get_strategy(name: str, market: str | None = None) -> StrategySpec:
     spec = STRATEGIES[name]
     if market in ("brasil_cdi", "b3_avista", "spot_brl", "spot") and not spec.spot_compatible:
         raise ValueError(f"'{name}' exige futuros. Para o Spot, escolha uma estratégia SPOT-OK em 'list'.")
+    if market == "b3_avista" and "bars_per_year" in inspect.signature(spec.signal_fn).parameters:
+        ano = {"bars_per_year": PREGOES_POR_ANO_B3}
+        spec = replace(
+            spec,
+            default_params={**spec.default_params, **ano},
+            param_grid=[{**params, **ano} for params in spec.param_grid],
+        )
     return spec

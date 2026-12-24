@@ -6,22 +6,28 @@ Primeira vez? Rode:  python cli.py comecar
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import os
 import re
 import sys
+import time
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
 
-from quant_lab.b3 import calcular_market_breadth, carregar_etfs_b3_salvos, fetch_b3_klines, listar_catalogo_b3, sincronizar_etfs_b3, validar_carteira_b3_cdi
-from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
-from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html
+import numpy as np
+import pandas as pd
+
+from quant_lab.b3 import baixar_historico_fechado, calcular_market_breadth, carregar_etfs_b3_salvos, listar_catalogo_b3, recortar_historico_confiavel, sincronizar_etfs_b3, validar_carteira_b3_cdi
+from quant_lab.brasil import fetch_bcb_series_sgs, sincronizar_dados_diarios_br, validar_estrategias_brasil
+from quant_lab.view_export import _reaproveitar_ativos_anteriores, _selic_por_data, build_dinero_view_html
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
 from quant_lab.dashboard import build_dashboard
 from quant_lab.data_loader import audit_market_quality, fetch_binance_klines, fetch_binance_registry, generate_demo_data
-from quant_lab.engine import BacktestConfig, df_to_ohlc, run_backtest_from_positions
+from quant_lab.engine import CDI_ANUAL_PADRAO_PCT, BacktestConfig, df_to_ohlc, run_backtest_from_positions
 from quant_lab.explain import explain_backtest, explain_gates, explain_journal, glossario
 from quant_lab.gates import exigir_mercado_em_reais, run_four_gates
 from quant_lab.journal import load_experiments, log_experiment, min_wf_perms_for_next_test
@@ -141,6 +147,8 @@ def main() -> None:
     )
     parser.add_argument("--is-perms", type=int, default=200, help="Permutações no Gate 2")
     parser.add_argument("--wf-perms", type=int, default=100, help="Permutações no Gate 4")
+    parser.add_argument("--testes-planejados", type=int, default=1,
+                        help="Tamanho do lote declarado antes de rodar: todos os testes usam a régua 0,05/N desde o primeiro")
     parser.add_argument(
         "--embargo-bars",
         type=int,
@@ -178,6 +186,10 @@ def main() -> None:
         parser.error("--leverage precisa estar entre 0 (exclusivo) e 125.")
     if args.is_perms < 1 or args.wf_perms < 1:
         parser.error("--is-perms e --wf-perms precisam ser pelo menos 1.")
+    if args.testes_planejados < 1:
+        parser.error("--testes-planejados precisa ser pelo menos 1.")
+    if args.cdi_anual is not None and not math.isfinite(args.cdi_anual):
+        parser.error("--cdi-anual precisa ser um número.")
     if args.embargo_bars < 0:
         parser.error("--embargo-bars precisa ser >= 0.")
 
@@ -252,6 +264,31 @@ def _executar_plano(args: argparse.Namespace, df, symbol: str) -> None:
             "```",
         ]
         Path(args.summary_md).write_text("\n".join(md) + "\n", encoding="utf-8")
+
+
+def _impressao_digital(df: pd.DataFrame, selic: np.ndarray | None) -> str:
+    """SHA-256 dos preços e da Selic usados: rodadas com a mesma impressão usaram exatamente os mesmos dados."""
+    h = hashlib.sha256("|".join(str(t)[:19] for t in df["timestamp"]).encode())
+    h.update(df[["open", "high", "low", "close"]].to_numpy(dtype=float).tobytes())
+    if selic is not None:
+        h.update(selic.tobytes())
+    return h.hexdigest()
+
+
+def _selic_real_das_barras(df: pd.DataFrame) -> np.ndarray:
+    """Selic oficial do Banco Central acumulada entre um pregão e o seguinte."""
+    datas = [str(t)[:10] for t in df["timestamp"]]
+    inicio, fim = (pd.Timestamp(d).strftime("%d/%m/%Y") for d in (datas[0], datas[-1]))
+    for tentativa in range(3):
+        try:
+            serie = fetch_bcb_series_sgs(11, inicio, fim)
+            break
+        except (OSError, ValueError) as exc:  # o Banco Central às vezes recusa um pedido isolado
+            if tentativa == 2:
+                raise RuntimeError(f"não consegui baixar a Selic do Banco Central ({exc}). Tente de novo.") from exc
+            time.sleep(2)
+    base = pd.DataFrame({"data": serie["data"], "selic_dia": serie["valor"] / 100.0})
+    return np.array(_selic_por_data(datas, base))
 
 
 def _executar(args: argparse.Namespace) -> None:
@@ -484,6 +521,7 @@ def _executar(args: argparse.Namespace) -> None:
     if args.command in ("gates", "backtest"):
         spec = get_strategy(args.strategy, market=args.market)
 
+    selic_real = None  # sem série real, vale a taxa anual do mercado
     if args.demo:
         df = generate_demo_data(n_bars=1600, interval=args.interval, regime_trend=args.demo_trend)
         source_label = "DEMO-TREND" if args.demo_trend else "DEMO-NOISE"
@@ -491,12 +529,17 @@ def _executar(args: argparse.Namespace) -> None:
         if args.market == "b3_avista":
             b3_sym = (args.symbol or "BOVA11").upper()
             args.interval = "1d"  # a fonte da B3 só tem candles diários
-            df = fetch_b3_klines(ticker=b3_sym, days=args.days)
+            df, aviso_b3 = recortar_historico_confiavel(baixar_historico_fechado(b3_sym, args.days))
+            if aviso_b3:
+                print(f"⚠️  {aviso_b3}")
+            selic_real = _selic_real_das_barras(df)
             source_label = f"{b3_sym}-B3"
         else:
             df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
             source_label = symbol if not is_spot else f"{symbol}-SPOT"
 
+    if selic_real is not None and args.cdi_anual is not None:
+        raise ValueError("em b3_avista com dados reais vale a Selic oficial de cada dia; tire --cdi-anual.")
     cfg = BacktestConfig.for_market(
         market=args.market,
         leverage=args.leverage,
@@ -542,7 +585,9 @@ def _executar(args: argparse.Namespace) -> None:
 
     if args.command == "backtest":
         pos = spec.signal_fn(ohlc, **spec.default_params)
-        metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"])
+        metrics = run_backtest_from_positions(
+            ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"], cash_rate_per_bar=selic_real
+        )
         print(f"\n=== {source_label} ({args.interval}, {cfg.currency}) | {spec.name} ===")
         exp_bt = explain_backtest(metrics.to_dict(), cfg.initial_capital)
         _print_explicacao(exp_bt)
@@ -567,7 +612,7 @@ def _executar(args: argparse.Namespace) -> None:
 
     if args.command == "batch":
         targets = (
-            [s for s in STRATEGIES.values() if s.spot_compatible]
+            [get_strategy(s.name, market=args.market) for s in STRATEGIES.values() if s.spot_compatible]
             if is_spot
             else list(STRATEGIES.values())
         )
@@ -588,9 +633,10 @@ def _executar(args: argparse.Namespace) -> None:
         spec_wf_perms = wf_perms
         if not args.demo:
             # Recalculado a cada estratégia: no batch, cada teste aperta a régua do próximo.
-            spec_wf_perms = max(wf_perms, min_wf_perms_for_next_test(source_label, floor=MIN_WF_PERMS_REAL))
+            spec_wf_perms = max(wf_perms, min_wf_perms_for_next_test(source_label, floor=MIN_WF_PERMS_REAL,
+                                                               planejados=args.testes_planejados))
             if spec_wf_perms > wf_perms:
-                print(f"Este ativo já tem vários testes: Gate 4 com {spec_wf_perms} permutações "
+                print(f"Régua mais apertada por haver vários testes: Gate 4 com {spec_wf_perms} permutações "
                       "para a régua continuar alcançável (demora mais).")
         report = run_four_gates(
             ohlc=ohlc,
@@ -599,8 +645,20 @@ def _executar(args: argparse.Namespace) -> None:
             is_perms=is_perms,
             wf_perms=spec_wf_perms,
             embargo_bars=args.embargo_bars,
+            cash_rate_per_bar=selic_real,
         )
-        entry = log_experiment(source_label, args.interval, report)
+        entry = log_experiment(source_label, args.interval, report, planejados=args.testes_planejados, contexto={
+            "market": args.market,
+            "barras": len(ohlc["close"]),
+            "de": str(df["timestamp"].iloc[0])[:10],
+            "ate": str(df["timestamp"].iloc[-1])[:10],
+            "dados_sha256": _impressao_digital(df, selic_real),
+            "cdi": "Selic diária BCB (série 11)" if selic_real is not None else f"piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a.",
+            "caixa_pct_aa": None if selic_real is not None else cfg.cash_yield_annual_pct,
+            "custo_por_troca_pct": round((cfg.fee_rate + cfg.slippage_rate) * 100, 4),
+            "embargo": args.embargo_bars,
+            "testes_planejados": args.testes_planejados,
+        })
         summary = report.to_dict(compact=True)
         summary["tests_on_this_symbol"] = entry["tests_on_this_symbol"]
         summary["bonferroni_wf_alpha"] = entry["bonferroni_wf_alpha"]

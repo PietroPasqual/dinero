@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, replace
 import os
+import pickle
 
 import numpy as np
 
@@ -15,7 +17,7 @@ from .engine import (
     resolve_cash_log_returns,
     run_backtest_from_positions,
 )
-from .strategies import StrategySpec, get_strategy
+from .strategies import StrategySpec
 
 
 # Réguas de aprovação dos 4 Gates (usadas também pelas explicações em quant_lab/explain.py).
@@ -254,14 +256,14 @@ def _worker_wf_batch_inline(
 
 
 def _worker_is_batch(args: tuple) -> list[float]:
-    train_ohlc, strat_name, config, child_seeds, cash_rate = args
-    return _worker_is_batch_inline(train_ohlc, get_strategy(strat_name), config, child_seeds, cash_rate)
+    train_ohlc, spec, config, child_seeds, cash_rate = args
+    return _worker_is_batch_inline(train_ohlc, spec, config, child_seeds, cash_rate)
 
 
 def _worker_wf_batch(args: tuple) -> list[float]:
-    ohlc, strat_name, config, train_bars, test_bars, embargo_bars, first_params, child_seeds, cash_rate = args
+    ohlc, spec, config, train_bars, test_bars, embargo_bars, first_params, child_seeds, cash_rate = args
     return _worker_wf_batch_inline(
-        ohlc, get_strategy(strat_name), config, train_bars, test_bars, embargo_bars, first_params, child_seeds, cash_rate
+        ohlc, spec, config, train_bars, test_bars, embargo_bars, first_params, child_seeds, cash_rate
     )
 
 
@@ -341,10 +343,8 @@ def run_four_gates(
     n_workers = workers if workers is not None else (os.cpu_count() or 1)
     can_parallel = n_workers > 1 and (is_perms + wf_perms) >= 80
     try:
-        resolved = get_strategy(strategy.name)
-        if resolved is not strategy:
-            can_parallel = False
-    except ValueError:
+        pickle.dumps(strategy)
+    except Exception:  # regra definida na hora (ex.: lambda) não viaja entre processos: roda em série
         can_parallel = False
 
     ss_root = np.random.SeedSequence(seed)
@@ -352,25 +352,28 @@ def run_four_gates(
     wf_seeds = ss_root.spawn(wf_perms)
 
     if can_parallel:
-        with ProcessPoolExecutor(max_workers=n_workers) as pool:
-            is_chunks = [list(c) for c in np.array_split(np.array(is_seeds, dtype=object), n_workers) if len(c) > 0]
-            is_batches = list(
-                pool.map(_worker_is_batch, [(train_ohlc, strategy.name, config, ch, train_cash) for ch in is_chunks])
-            )
-            raw_is_scores = [s for batch in is_batches for s in batch]
-
-            wf_chunks = [list(c) for c in np.array_split(np.array(wf_seeds, dtype=object), n_workers) if len(c) > 0]
-            wf_batches = list(
-                pool.map(
-                    _worker_wf_batch,
-                    [
-                        (ohlc, strategy.name, config, train_bars, test_bars, embargo_bars, best_params, ch, cash_rate_per_bar)
-                        for ch in wf_chunks
-                    ],
+        try:
+            with ProcessPoolExecutor(max_workers=n_workers) as pool:
+                is_chunks = [list(c) for c in np.array_split(np.array(is_seeds, dtype=object), n_workers) if len(c) > 0]
+                is_batches = list(
+                    pool.map(_worker_is_batch, [(train_ohlc, strategy, config, ch, train_cash) for ch in is_chunks])
                 )
-            )
-            raw_wf_scores = [s for batch in wf_batches for s in batch]
-    else:
+                raw_is_scores = [s for batch in is_batches for s in batch]
+
+                wf_chunks = [list(c) for c in np.array_split(np.array(wf_seeds, dtype=object), n_workers) if len(c) > 0]
+                wf_batches = list(
+                    pool.map(
+                        _worker_wf_batch,
+                        [
+                            (ohlc, strategy, config, train_bars, test_bars, embargo_bars, best_params, ch, cash_rate_per_bar)
+                            for ch in wf_chunks
+                        ],
+                    )
+                )
+                raw_wf_scores = [s for batch in wf_batches for s in batch]
+        except BrokenProcessPool:  # ex.: regra criada num notebook, que o processo novo não consegue importar
+            can_parallel = False
+    if not can_parallel:
         raw_is_scores = _worker_is_batch_inline(train_ohlc, strategy, config, is_seeds, train_cash)
         raw_wf_scores = _worker_wf_batch_inline(
             ohlc, strategy, config, train_bars, test_bars, embargo_bars, best_params, wf_seeds, cash_rate_per_bar

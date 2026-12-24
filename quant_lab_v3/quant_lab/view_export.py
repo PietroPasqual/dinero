@@ -68,7 +68,7 @@ def _extract_gates_summary(
     if j_path.exists():
         rows = load_experiments(j_path)
         for r in rows:
-            sym = str(r.get("symbol", "")).upper().replace("-SPOT", "")
+            sym = str(r.get("symbol", "")).upper().removesuffix("-SPOT").removesuffix("-B3")
             if not sym or sym.startswith("DEMO") or r.get("demo"):
                 continue
             rep = r.get("report", {}) or {}

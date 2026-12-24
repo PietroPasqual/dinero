@@ -31,16 +31,17 @@ def asset_key(symbol: str) -> str:
     return sym
 
 
-def min_wf_perms_for_next_test(symbol: str, journal_path: Path = DEFAULT_JOURNAL, floor: int = 150) -> int:
+def min_wf_perms_for_next_test(symbol: str, journal_path: Path = DEFAULT_JOURNAL, floor: int = 150,
+                              planejados: int = 1) -> int:
     """Permutações mínimas no Gate 4 para o próximo teste do ativo conseguir passar no Bonferroni.
 
     O menor p-value possível é 1/(n+1) e a régua do k-ésimo teste é 0,05/k. Com n fixo, a partir
     de certo k a aprovação vira matematicamente impossível. n = 40*k deixa o p mínimo em cerca de
-    metade da régua.
+    metade da régua. `planejados` fixa a régua de um lote declarado antes (ver `log_experiment`).
     """
     key = asset_key(symbol)
     k = sum(1 for row in load_experiments(journal_path) if asset_key(row.get("symbol", "")) == key) + 1
-    return max(floor, 40 * k)
+    return max(floor, 40 * max(k, planejados))
 
 
 def log_experiment(
@@ -48,13 +49,20 @@ def log_experiment(
     interval: str,
     report: FourGateReport,
     journal_path: Path = DEFAULT_JOURNAL,
+    contexto: dict | None = None,
+    planejados: int = 1,
 ) -> dict:
-    """Registra um experimento e calcula o limiar ajustado de Bonferroni no mesmo ativo."""
+    """Registra um experimento e calcula o limiar ajustado de Bonferroni no mesmo ativo.
+
+    `contexto` guarda as condições da rodada (mercado, CDI usado, custos) para conferência posterior.
+    `planejados` é o tamanho de um lote declarado antes: todos os testes usam 0,05/planejados desde o primeiro,
+    em vez de a ordem decidir quem pega a régua fácil. Só aperta: vale o maior entre ele e os testes já feitos.
+    """
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     prior = load_experiments(journal_path)
     key = asset_key(symbol)
     same_asset_count = sum(1 for row in prior if asset_key(row.get("symbol", "")) == key) + 1
-    bonferroni_alpha = float(Fraction(str(G4_ALPHA)) / same_asset_count)
+    bonferroni_alpha = float(Fraction(str(G4_ALPHA)) / max(same_asset_count, planejados))
 
     entry = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -66,6 +74,8 @@ def log_experiment(
         "bonferroni_wf_passed": report.gate4_wf_p_value < bonferroni_alpha,
         "report": report.to_dict(compact=False),
     }
+    if contexto:
+        entry["contexto"] = contexto
     with journal_path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry

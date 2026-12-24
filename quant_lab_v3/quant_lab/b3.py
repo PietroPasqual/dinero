@@ -271,6 +271,14 @@ def calcular_market_breadth(series_por_ativo: dict[str, pd.DataFrame]) -> dict:
     }
 
 
+def baixar_historico_fechado(ticker: str, days: int, agora: pd.Timestamp | None = None) -> pd.DataFrame:
+    """Histórico diário só com pregões anteriores ao dia corrente em São Paulo (o de hoje pode estar aberto)."""
+    df = fetch_b3_klines(ticker=ticker, days=days)
+    hoje = (agora if agora is not None else pd.Timestamp.now(tz="UTC")).tz_convert("America/Sao_Paulo").date()
+    dias = pd.to_datetime(df["timestamp"], utc=True).dt.tz_convert("America/Sao_Paulo").dt.date
+    return df.loc[dias < hoje].reset_index(drop=True)
+
+
 def listar_catalogo_b3() -> list[dict]:
     return [asdict(v) for v in B3_CATALOG.values()]
 
@@ -289,10 +297,7 @@ def sincronizar_etfs_b3(
     status: dict[str, str] = {}
     for tk in tickers:
         try:
-            df = fetch_b3_klines(ticker=tk, days=days)
-            # Usa apenas pregões anteriores ao dia corrente em São Paulo.
-            today = pd.Timestamp.now(tz="America/Sao_Paulo").date()
-            df = df.loc[pd.to_datetime(df["timestamp"], utc=True).dt.tz_convert("America/Sao_Paulo").dt.date < today]
+            df = baixar_historico_fechado(tk, days)
             if len(df) >= 30:
                 dest = out_dir / f"{tk}-1d.csv"
                 df.to_csv(dest, index=False)

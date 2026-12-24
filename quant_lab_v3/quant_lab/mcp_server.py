@@ -174,7 +174,7 @@ def run_validation_gates(
         is_perms = max(is_perms, MIN_IS_PERMS_REAL)
         wf_perms = max(wf_perms, min_wf_perms_for_next_test(label, floor=MIN_WF_PERMS_REAL))
     report = run_four_gates(ohlc=ohlc, strategy=spec, config=cfg, is_perms=is_perms, wf_perms=wf_perms)
-    entry = log_experiment(label, interval, report)
+    entry = log_experiment(label, interval, report, contexto={"market": market, "caixa_pct_aa": cfg.cash_yield_annual_pct})
     dash_path = build_dashboard()
     out = {
         "explicacao_simples": explain_gates(
