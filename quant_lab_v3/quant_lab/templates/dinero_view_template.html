@@ -430,7 +430,7 @@ input[type="range"] {
   padding: 14px;
   min-height: 120px;
 }
-.tut-step strong { display: block; color: #fff; font-size: 14px; margin-bottom: 6px; }
+.tut-step > strong { display: block; color: #fff; font-size: 14px; margin-bottom: 6px; }
 .tut-step p { margin: 0; color: var(--text); font-size: 13px; line-height: 1.55; }
 .tut-foot {
   display: flex;
@@ -604,7 +604,7 @@ body.light-theme {
   --cdi: #059669;
 }
 body.light-theme .brand, body.light-theme .kpi-val, body.light-theme .tab-btn.active,
-body.light-theme .port-head, body.light-theme .modal-head h3, body.light-theme .tut-step strong {
+body.light-theme .port-head, body.light-theme .modal-head h3, body.light-theme .tut-step > strong {
   color: #0f172a;
 }
 body.light-theme .hud { background: #f1f5f9; }
@@ -3256,24 +3256,24 @@ function setB3Btn(activeId) {
 
 const TUT_STEPS = [
   {
-    title: '1. O gráfico principal e os sinais de risco',
-    body: 'Os candles mostram o preço real em reais (BRL). Quando uma estratégia entra, a área azul no fundo indica o peso alocado em risco: azul claro significa posição leve (ex.: 15% em risco e 85% rendendo Selic), enquanto azul forte mostra exposição maior.'
+    title: '1. Comece pelo dinheiro seguro',
+    body: 'O botão <strong>CDB, LCI ou Tesouro?</strong> mostra quanto sobra de cada um depois do imposto. Você digita as taxas que o seu banco oferece. No Brasil, o CDI é a comparação mais importante: um investimento com risco só valeu a pena se rendeu mais que ele.'
   },
   {
-    title: '2. O botão Caixa Selic Real (BR) vs. Caixa 0%',
-    body: 'Clique no botão verde no topo para alternar entre o paradigma brasileiro (dinheiro fora do risco rende Selic todo dia) e o paradigma antigo (caixa a 0%). Observe a linha azul da estratégia no gráfico do meio saltar para perto da linha verde tracejada do CDI.'
+    title: '2. Descubra o seu limite de risco',
+    body: 'O botão <strong>Quanto posso arriscar?</strong> usa a sua reserva, o prazo e a perda que você aguentaria. Ele mostra um limite para cada ativo, com base na pior queda já registrada. É um máximo, não uma meta.'
   },
   {
-    title: '3. Muralha de Risco v2 no último candle',
-    body: 'As linhas tracejadas à direita calculam Entrada, Stop (1,5×ATR), Alvo 1R e Alvo 2R com base na volatilidade real do ativo, replicando o indicador Pine Script v6 exportado pelo comando "python cli.py plano".'
+    title: '3. Veja o que aconteceu em muitos anos',
+    body: 'O botão <strong>E no longo prazo?</strong> compara carteiras simples com o CDI desde 2000, incluindo as épocas ruins. O passado ajuda a entender o risco, mas não garante o futuro.'
   },
   {
-    title: '4. Carteiras Multi-Ativo e Universo B3 / ETFs',
-    body: 'Na aba "Carteiras BR", você compara 6 carteiras que combinam CDI + Dólar + BTC. Na aba "B3 / ETFs", você consulta os tickers líquidos da B3 (ações com isenção de R$ 20 mil/mês e ETFs como LFTS11, B5P211 e IVVB11).'
+    title: '4. Teste uma estratégia sem dinheiro de verdade',
+    body: 'Escolha o ativo e a estratégia no topo e leia a faixa <strong>Leitura rápida</strong>. Se aparecer <strong>não provada</strong>, o resultado pode ter sido sorte: não use com dinheiro real. O cartão <strong>Vale a pena entrar e sair?</strong> compara a estratégia com uma carteira parada.'
   },
   {
-    title: '5. Como testar qualquer ação ou CSV seu',
-    body: 'Você pode arrastar qualquer CSV exportado do TradingView na aba "CSV Local" aqui no navegador, ou rodar no terminal: "python cli.py tutorial" e "python cli.py grafico --market b3_avista --symbol VALE3".'
+    title: '5. Entenda o gráfico e use os seus dados',
+    body: 'O fundo azul marca quando a estratégia estava investida; quanto mais forte, maior a parte em risco. Em <strong>Meu Aporte</strong>, compare uma compra sua com o CDI. Em <strong>CSV Local</strong>, abra um arquivo de preços seu; ele não sai do seu navegador.'
   }
 ];
 let tutIdx = 0;
@@ -3595,6 +3595,8 @@ function buildCmdEntries() {
     { label: 'BTC/BRL · Spot Bitcoin em Reais', tag: 'ATIVO', act: () => selectAssetQuick('BTCBRL') },
     { label: 'USDT/BRL · Dólar Digital em Reais', tag: 'ATIVO', act: () => selectAssetQuick('USDTBRL') },
   ];
+  ['perfilBtn', 'longoBtn', 'rendaBtn'].map(id => document.getElementById(id))
+    .forEach(btn => entries.push({ label: btn.textContent, tag: 'AJUDA', act: () => btn.click() }));
   Array.from(document.getElementById('strategySelect').options).forEach(opt => {
     entries.push({
       label: opt.textContent,
