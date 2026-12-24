@@ -25,7 +25,7 @@ A auditoria no código-fonte (`quant_lab_v3/`, `docs/index.html` e `.github/work
 | Planejamento prático de aportes & tributos | Lacunas críticas | Adicionados no `#planoDialog`: **1) Rebalanceamento só com dinheiro novo**, **2) Simulador de meta e renda real acima do IPCA**, **3) Checklist pré-aporte persistente**, **4) Simulador de venda, DARF (6015/1897) e IOF regressivo (30 dias)**. |
 | Gestão da carteira (`Meu Aporte`) | Sem composição visual, sem backup e sem extrato IR | Adicionados **composição proporcional visual**, **backup/restauração JSON validado** e **extrato CSV padrão Excel Brasil** com preço médio por ativo. |
 | Higiene de UX/UI (`base-design-web`) | 2 chamadas `window.confirm()`, sem anti-FOUC e sem `@media print` | Confirmação inline em 2 cliques (reset 4,5 s), `<script id="themeInit">` anti-FOUC, `viewport-fit=cover, interactive-widget=resizes-content` e `@media print`. |
-| Cobertura automatizada | 352 testes | **373/373 testes passando** (`+21` testes novos em `tests/test_ajudante_investimentos.py`). |
+| Cobertura automatizada | 352 testes | **374/374 testes passando** (`+22` testes novos em `tests/test_ajudante_investimentos.py`). |
 
 ---
 
@@ -80,7 +80,7 @@ Todas as alterações foram aplicadas em `quant_lab_v3/quant_lab/templates/diner
 ### 3.0 Novo diálogo `#inicioDialog` ("Começando do zero" — trilha para iniciantes)
 Botão em destaque como primeiro atalho da tela (e indexado na busca `Ctrl+K` por `iniciante`, `reserva de emergencia`, `poupanca` e `glossario`):
 - **1. Calculadora de Reserva de Emergência (`calcularReservaEmergencia`)**: calcula a meta (6 meses de gastos essenciais para CLT/renda estável ou 12 meses para autônomo/renda variável), o progresso atual e compara o tempo para completar a reserva rendendo ~100% do CDI líquido versus dinheiro parado.
-- **2. Poupança vs. 100% do CDI líquido (`compararPoupancaCdi`)**: aplica a regra legal da Poupança (Lei 12.703/2012: 0,5% a.m. + TR quando Selic > 8,5% a.a., ou 70% da Selic quando <= 8,5% a.a., isenta de IR) contra 100% do CDI já descontando o IR regressivo de cada depósito com a Selic real do painel.
+- **2. Poupança vs. 100% do CDI líquido (`compararPoupancaCdi`)**: aplica a regra legal da Poupança (Lei 12.703/2012: 0,5% a.m. + TR quando Selic > 8,5% a.a., ou 70% da Selic quando <= 8,5% a.a., isenta de IR) contra 100% do CDI já descontando o IR regressivo de cada depósito com a Selic real do painel. A TR é um campo editável (padrão 0,17% ao mês, valor de 01/12/2026 na [série 7811 do Banco Central](https://api.bcb.gov.br/dados/serie/bcdata.sgs.7811/dados/ultimos/6?formato=json)).
 - **3. Roteiro guiado em 3 passos com atalhos diretos**: conecta o iniciante na ordem certa para **CDB, LCI ou Tesouro?**, **Quanto posso arriscar?** e **Planejar próximo aporte**.
 - **4. Dicionário sem economês (`<details>`)**: explica em 1 frase simples os 8 termos essenciais (Selic, CDI, IPCA, Liquidez diária, FGC, Tesouro Direto, ETF e IOF regressivo).
 
@@ -115,7 +115,7 @@ Botão em destaque como primeiro atalho da tela (e indexado na busca `Ctrl+K` po
    cd quant_lab_v3
    python -m unittest discover -s tests -v
    ```
-   Confirme **`Ran 373 tests ... OK`**.
+   Confirme **`Ran 374 tests ... OK`**.
 3. Faça a homologação local em navegador (desktop e largura mobile `<= 768px`):
    ```bash
    python -m http.server 8000 -d ../docs
@@ -135,7 +135,7 @@ git add quant_lab_v3/quant_lab/templates/dinero_view_template.html \
 git commit -m "feat(view): ajudante completo de investimentos (rebalanceamento, meta real, DARF/IOF 2026, CSV/JSON)"
 git push origin main
 ```
-Na aba **Actions**, confirme a execução verde do workflow **Dinero Spot BRL (Pesquisa & Testes)** (que executa todos os 373 testes, atualiza os dados live e publica em `github-pages`).
+Na aba **Actions**, confirme a execução verde do workflow **Dinero Spot BRL (Pesquisa & Testes)** (que executa todos os 374 testes, atualiza os dados live e publica em `github-pages`).
 
 ### Etapa 3 — Rotina mensal de uso como ajudante de investimentos
 1. **Checklist pré-aporte (1 min):** abra **Planejar próximo aporte** e confira os 5 itens (dívida cara zerada + reserva de 6+ meses em liquidez diária).

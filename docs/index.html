@@ -956,7 +956,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
 
     <section class="plano-secao" aria-labelledby="poupancaTitulo">
       <h3 id="poupancaTitulo">2. Poupança vs. 100% do CDI (depois do imposto)</h3>
-      <p><small>Veja em reais quanto dinheiro pode ficar na mesa na poupança em comparação a uma aplicação simples de 100% do CDI (como Tesouro Selic ou CDB com liquidez diária e FGC).</small></p>
+      <p><small>Veja em reais quanto dinheiro pode ficar na mesa na poupança em comparação a uma aplicação simples de 100% do CDI (como Tesouro Selic ou CDB com liquidez diária e FGC). A TR é a taxa que se soma ao juro da poupança; em dezembro de 2026 era 0,17% ao mês.</small></p>
       <form id="poupancaForm">
         <div class="plano-grid">
           <label>Valor inicial (R$)
@@ -965,6 +965,8 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
             <input id="poupMensal" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000" value="300" required></label>
           <label>Prazo (meses)
             <input id="poupMeses" class="field-in" type="text" inputmode="numeric" autocomplete="off" data-min="1" data-max="360" data-inteiro value="24" required></label>
+          <label>TR por mês (%)
+            <input id="poupTr" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="2" value="0,17" required></label>
         </div>
         <button class="btn active" type="submit">Comparar Poupança vs. CDI</button>
       </form>
@@ -4538,12 +4540,14 @@ function calcularReservaEmergencia({ gastoMensal, mesesAlvo = 6, atual = 0, apor
 }
 
 // Compara Poupança (regra legal Lei 12.703/2012: 0,5% a.m. se Selic > 8,5% a.a., senão 70% da Selic; sem IR) vs 100% do CDI líquido de IR.
-function compararPoupancaCdi({ inicial = 0, mensal = 0, meses = 12, cdiDia = 0 }) {
+// `trMes` é a Taxa Referencial em % ao mês; o Banco Central a compõe com o juro da poupança.
+function compararPoupancaCdi({ inicial = 0, mensal = 0, meses = 12, cdiDia = 0, trMes = 0 }) {
   const p0 = Math.max(0, Number(inicial) || 0);
   const pm = Math.max(0, Number(mensal) || 0);
   const n = Math.max(1, Math.round(Number(meses) || 12));
   const cdiAnual = Math.pow(1 + Math.max(0, Number(cdiDia) || 0), 252) - 1;
-  const poupMes = cdiAnual > 0.085 ? 0.005 : Math.pow(1 + cdiAnual * 0.70, 1 / 12) - 1;
+  const jurosPoup = cdiAnual > 0.085 ? 0.005 : Math.pow(1 + cdiAnual * 0.70, 1 / 12) - 1;
+  const poupMes = (1 + jurosPoup) * (1 + Math.max(0, Number(trMes) || 0) / 100) - 1;
   let saldoPoup = p0;
   for (let m = 1; m <= n; m++) {
     // Depósito no começo do mês, como no lado do CDI: os dois rendem pelo mesmo prazo.
@@ -4569,7 +4573,7 @@ function compararPoupancaCdi({ inicial = 0, mensal = 0, meses = 12, cdiDia = 0 }
     cdiLiquido: saldoCdiLiq,
     ganhoCdiLiquido: saldoCdiLiq - colocado,
     diferenca: saldoCdiLiq - saldoPoup,
-    regraPoupanca: cdiAnual > 0.085 ? '0,5% ao mês (+ TR), isenta de IR' : '70% da Selic (+ TR), isenta de IR',
+    regraPoupanca: cdiAnual > 0.085 ? '0,5% ao mês + TR, isenta de IR' : '70% da Selic + TR, isenta de IR',
   };
 }
 
@@ -4623,6 +4627,7 @@ document.getElementById('poupancaForm').addEventListener('submit', e => {
     inicial: num('poupInicial'),
     mensal: num('poupMensal'),
     meses: num('poupMeses'),
+    trMes: num('poupTr'),
     cdiDia: selicDiariaAtual(),
   });
   const saida = document.getElementById('poupancaResultado');
@@ -4643,7 +4648,7 @@ document.getElementById('poupancaForm').addEventListener('submit', e => {
   table.appendChild(tbody);
   const nota = document.createElement('p');
   nota.appendChild(Object.assign(document.createElement('small'), {
-    textContent: `Regra da poupança usada: ${r.regraPoupanca} (piso sem TR). A conta de 100% do CDI já desconta o IR regressivo de cada depósito com a Selic atual do painel.`
+    textContent: `Regra da poupança usada: ${r.regraPoupanca}. A TR muda todo mês; a conta repete a que você informou. O lado do CDI já desconta o IR regressivo de cada depósito, com a Selic atual do painel.`
   }));
   saida.replaceChildren(table, nota);
   saida.scrollIntoView({ block: 'nearest' });

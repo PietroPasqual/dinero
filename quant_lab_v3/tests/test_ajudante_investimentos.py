@@ -226,6 +226,26 @@ class TestComecandoDoZero(unittest.TestCase):
         self.assertEqual(r["colocado"], 2000)
         self.assertAlmostEqual(r["poupanca"], 1000 * 1.005 ** 2 + 1000 * 1.005, places=6)
 
+    def test_poupanca_soma_a_tr_como_o_banco_central(self) -> None:
+        # BCB, 22/12/2026: TR de 0,1688% (SGS 226) e poupança de 0,6696% (SGS 195).
+        r = _rodar_js(
+            ["aliquotaRendaFixa", "compararPoupancaCdi"],
+            """const base = { inicial: 10000, mensal: 0, meses: 1 };
+            return [
+                compararPoupancaCdi({ ...base, cdiDia: 0.0005, trMes: 0.1688 }),
+                compararPoupancaCdi({ ...base, cdiDia: 0.0005, trMes: 0 }),
+                compararPoupancaCdi({ ...base, cdiDia: 0.00023, trMes: 0.1 }),
+                compararPoupancaCdi({ ...base, cdiDia: 0.00023, trMes: 0 }),
+            ];""",
+        )
+        self.assertAlmostEqual(r[0]["ganhoPoupanca"], 66.96, delta=0.01)
+        self.assertAlmostEqual(r[1]["ganhoPoupanca"], 50.0, places=6)
+        self.assertEqual(r[0]["cdiLiquido"], r[1]["cdiLiquido"])  # a TR só mexe na poupança
+        self.assertAlmostEqual(r[2]["poupanca"], r[3]["poupanca"] * 1.001, places=6)  # vale também com Selic baixa
+        self.assertIn('id="poupTr"', HTML)
+        self.assertIn("trMes: num('poupTr')", HTML)
+        self.assertNotIn("piso sem TR", HTML)
+
     def test_dialogo_iniciante_presente_acessivel_e_sem_recomendar_compra(self) -> None:
         self.assertIn('id="inicioBtn"', HTML)
         self.assertIn("'inicioBtn'", HTML)
