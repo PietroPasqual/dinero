@@ -23,9 +23,9 @@ python cli.py gates --market b3_avista --symbol BOVA11 --strategy vol_target_cdi
 
 **Aprovadas: 0 de 24.** Passaram no Gate 1: 6. No Gate 2: 1. No Gate 3: 0. No Gate 4: 0.
 
-- 8 rodadas renderam mais que o CDI e mais que só segurar o ETF no trecho novo. Nenhuma passou no Gate 4: em pelo menos 11% dos mercados embaralhados a regra foi tão bem quanto no real, e a régua é menos de 0,625%.
+- 8 rodadas renderam mais que o CDI e mais que só segurar o ETF no trecho novo. Nenhuma passou no Gate 4: em mais de 10% dos mercados embaralhados a regra foi tão bem quanto no real, e a régua é menos de 0,625%.
 - 22 das 24 fecharam menos de 30 operações nesse trecho. Para elas a evidência é fraca, contra ou a favor.
-- `core_satelite_br` e `cppi_piso_cdi_br` fecharam 0 operações porque só ajustam o peso, sem zerar a posição. O mínimo de 30 operações do Gate 3 é praticamente inalcançável para elas.
+- `core_satelite_br` e `cppi_piso_cdi_br` fecharam 0 operações porque ajustam o peso e quase nunca zeram a posição (o `core_satelite_br` só zera numa queda forte). O mínimo de 30 operações do Gate 3 é praticamente inalcançável para elas.
 - Reprovar aqui significa que não há prova de vantagem da regra. Não significa que o ETF seja um investimento ruim.
 
 A coluna "Gates" mostra os quatro na ordem 1, 2, 3 e 4. Trecho novo: BOVA11 e IVVB11 desde janeiro de 2023, GOLD11 desde agosto de 2024. Retornos com custos e sem imposto.

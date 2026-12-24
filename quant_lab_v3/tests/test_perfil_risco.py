@@ -66,6 +66,7 @@ class TestPioresQuedas(unittest.TestCase):
         self.assertEqual(r[0], hist)
         self.assertAlmostEqual(r[1]["pct"], -60.0)
         self.assertEqual((r[1]["pico"], r[1]["vale"]), ("2027-01-02", "2027-01-03"))
+        self.assertEqual(r[1]["base"], "gráfico do ativo")
         self.assertIsNone(r[2])  # sem histórico longo não há limite
 
 

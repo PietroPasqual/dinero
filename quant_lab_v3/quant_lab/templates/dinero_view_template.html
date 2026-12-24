@@ -3338,7 +3338,7 @@ function piorQueda(asset) {
   c.forEach((p, i) => {
     if (p > c[pico]) pico = i;
     const pct = (p / c[pico] - 1) * 100;
-    if (pct < pior.pct) pior = { pct, pico: datas[pico], vale: datas[i], base: asset };
+    if (pct < pior.pct) pior = { pct, pico: datas[pico], vale: datas[i], base: 'gráfico do ativo' };
   });
   return pior;
 }
