@@ -168,6 +168,19 @@ class TestEntendimento(unittest.TestCase):
             "No fim do período completo, a estratégia ficou R$ 87 acima do CDI, antes do imposto. Depois do imposto, ficou abaixo.",
             "No fim do período completo, a estratégia empatou com o CDI, antes do imposto."])
 
+    def test_empate_usa_a_mesma_regra_do_titulo(self) -> None:
+        r = _rodar_js(["fmtBRL", "fraseDinheiro"], """return [1e4, 1e5].map(c =>
+            fraseDinheiro({retPct: 13.016, cdiPct: 13, retLiq: 10.786, cdiLiq: 10.8}, c));""")
+        self.assertEqual(r, ["No fim do período completo, a estratégia empatou com o CDI, antes do imposto."] * 2)
+        virou = _rodar_js(["fmtBRL", "fraseDinheiro"], "return fraseDinheiro({retPct: 31, cdiPct: 30, retLiq: 25.02, cdiLiq: 25}, 1e4);")
+        self.assertTrue(virou.endswith("acima do CDI, antes do imposto. Depois do imposto, empatou."), virou)
+
+    def test_valor_minimo_nao_vira_zero(self) -> None:
+        r = _rodar_js(["fraseInvestido", "quantoCaiu"],
+                      "return [fraseInvestido([0, 0.01], 0.02), quantoCaiu(-0.02), quantoCaiu(-6.81)];")
+        self.assertIn("Em média, menos de 0,1% do total.", r[0])
+        self.assertEqual(r[1:], ["menos de 0,1%", "-6,8%"])
+
     def test_grafico_do_investido_diz_a_conclusao(self) -> None:
         r = _rodar_js(["fraseInvestido"], "return [fraseInvestido([0, 0.4, 0.4, 0], 20.5), fraseInvestido([0, 0], 0)];")
         self.assertEqual(r, ["No período completo, teve dinheiro no ativo em 50% do tempo. Em média, 20,5% do total.",
@@ -185,6 +198,7 @@ class TestEntendimento(unittest.TestCase):
 
     def test_pagina_nao_pula_ao_carregar(self) -> None:
         self.assertIn("#splash:not(.done) ~ * { visibility: hidden; }", CSS)
+        self.assertIn("if (document.querySelector('#splash:not(.done)')) return;", HTML)
 
     def test_resposta_vem_antes_do_grafico(self) -> None:
         self.assertLess(HTML.index('id="plainVerdict"'), HTML.index('id="mainCanvas"'))

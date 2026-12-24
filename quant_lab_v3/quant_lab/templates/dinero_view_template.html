@@ -1651,16 +1651,19 @@ function fmtBRL(v, dec = 2) {
 }
 // Uma frase com a conclusão de cada gráfico.
 function fraseDinheiro({ retPct, cdiPct, retLiq, cdiLiq }, capital) {
-  const dif = capital * (retPct - cdiPct) / 100, liq = capital * (retLiq - cdiLiq) / 100;
-  const lado = v => (Math.abs(v) < 0.5 ? 0 : Math.sign(v));
-  const texto = lado(dif) ? `ficou ${fmtBRL(Math.abs(dif), 0)} ${dif > 0 ? 'acima' : 'abaixo'} do CDI` : 'empatou com o CDI';
-  const virada = lado(liq) && lado(liq) !== lado(dif) ? ` Depois do imposto, ficou ${liq > 0 ? 'acima' : 'abaixo'}.` : '';
+  const dif = retPct - cdiPct, liq = retLiq - cdiLiq;
+  const lado = v => (Math.abs(v) < 0.05 ? 0 : Math.sign(v)); // mesma régua de empate do título
+  const texto = lado(dif) ? `ficou ${fmtBRL(capital * Math.abs(dif) / 100, 0)} ${dif > 0 ? 'acima' : 'abaixo'} do CDI` : 'empatou com o CDI';
+  const virada = lado(liq) !== lado(dif) ? ` Depois do imposto, ${['ficou abaixo', 'empatou', 'ficou acima'][lado(liq) + 1]}.` : '';
   return `No fim do período completo, a estratégia ${texto}, antes do imposto.${virada}`;
 }
 function fraseInvestido(pos, media) {
   const dias = pos.filter(p => p > 0).length;
   if (!dias) return 'No período completo, não investiu no ativo em nenhum momento.';
-  return `No período completo, teve dinheiro no ativo em ${Math.round(dias / pos.length * 100)}% do tempo. Em média, ${media.toFixed(1).replace('.', ',')}% do total.`;
+  return `No período completo, teve dinheiro no ativo em ${Math.round(dias / pos.length * 100)}% do tempo. Em média, ${media < 0.05 ? 'menos de 0,1' : media.toFixed(1).replace('.', ',')}% do total.`;
+}
+function quantoCaiu(queda) {
+  return queda > -0.05 ? 'menos de 0,1%' : `${queda.toFixed(1).replace('.', ',')}%`;
 }
 function avisoPassado(estrategia, cdi) {
   return estrategia - cdi < 0.05 ? '' : 'Cuidado: isso já passou. Em estudos com fundos, quem rendeu mais no passado em geral não repetiu.';
@@ -2315,7 +2318,7 @@ function renderAllocPane() {
     document.getElementById('allocLegenda').textContent = 'Quanto faltava para voltar ao ponto mais alto.';
     const { maxDd, maxDdDate } = computed.metrics;
     document.getElementById('allocFrase').textContent = maxDd < 0
-      ? `Pior queda do período completo: ${maxDd.toFixed(1).replace('.', ',')}%. ${quandoCaiu(maxDd, maxDdDate)}.` : 'Sem queda no período.';
+      ? `Pior queda do período completo: ${quantoCaiu(maxDd)}. ${quandoCaiu(maxDd, maxDdDate)}.` : 'Sem queda no período.';
     let minD = -1;
     for (let i = start; i < end; i++) if (dd[i] < minD) minD = dd[i];
     minD = Math.min(minD * 1.15, -2);
@@ -3167,6 +3170,7 @@ window.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
+    if (document.querySelector('#splash:not(.done)')) return;
     if (!document.getElementById('tutorialModal').classList.contains('open')) openCmdModal();
   } else if (e.key === 'Escape') {
     fecharBusca();
