@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests.test_painel_correcoes import TEMPLATE, _rodar_js
 
-FUNCOES = ["aliquotaRendaFixa", "compararRendaFixa"]
+FUNCOES = ["aliquotaRendaFixa", "retornoAnual", "compararRendaFixa"]
 BASE = "{ valor: 10000, meses: 12, cdiDia: 0.0005, cdbPct: 100, lciPct: 90, lciNova: true, ipcaTaxa: NaN, inflacao: NaN }"
 
 
