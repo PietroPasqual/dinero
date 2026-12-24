@@ -36,9 +36,22 @@ class TestTutorial(unittest.TestCase):
         self.assertRegex(HTML, r"body\.light-theme \.btn\.active[^{]*\{ background:#174a78; color:#fff;")
 
     def test_teclado_comeca_no_tutorial_e_a_busca_nao_abre_atras(self) -> None:
-        abrir = HTML[HTML.index("getElementById('tutorialBtn').addEventListener"):][:300]
+        abrir = re.search(r"(?ms)^function abrirTutorial\(.*?^\}$", HTML).group(0)
         self.assertIn("nextTutBtn').focus()", abrir)
         self.assertIn("if (!document.getElementById('tutorialModal').classList.contains('open')) openCmdModal();", HTML)
+
+    def test_fechar_devolve_o_foco_a_quem_abriu(self) -> None:
+        for id_ in ("footerTutorial", "tutorialBtn"):
+            self.assertRegex(HTML, rf"getElementById\('{id_}'\)\??\.addEventListener\('click', [^\n]*abrirTutorial\(e\.currentTarget\)")
+        self.assertIn("origemTutorial.focus()", re.search(r"(?ms)^function fecharTutorial\(.*?^\}$", HTML).group(0))
+
+    def test_busca_ignora_acento(self) -> None:
+        busca = re.search(r"(?ms)^function renderCmdList\(.*?^\}$", HTML).group(0)
+        self.assertIn("semAcento(query", busca)
+        self.assertIn("semAcento(e.label)", busca)
+
+    def test_botao_comum_continua_legivel_com_o_mouse_em_cima_no_tema_claro(self) -> None:
+        self.assertLess(HTML.index("body.light-theme .btn:hover, body.light-theme select:hover {"), HTML.index("body.light-theme .btn.active,"))
 
     def test_busca_por_risco_encontra_o_limite(self) -> None:
         self.assertIn("limite de risco", re.search(r"(?ms)^function buildCmdEntries\(.*?^\}$", HTML).group(0))

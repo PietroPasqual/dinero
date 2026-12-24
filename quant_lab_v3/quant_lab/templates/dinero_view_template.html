@@ -1106,6 +1106,7 @@ body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-t
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
 body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
+body.light-theme .btn:hover, body.light-theme select:hover { background:#e2e8f0; }
 body.light-theme .btn.active, body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut { background:#174a78; color:#fff; border-color:#174a78; }
 body.light-theme .disclaimer b { color:inherit; }
 body.light-theme .section-title { color:#475569; }
@@ -3285,18 +3286,21 @@ function renderTut() {
   document.getElementById('prevTutBtn').disabled = tutIdx === 0;
   document.getElementById('nextTutBtn').textContent = tutIdx === TUT_STEPS.length - 1 ? 'Concluir' : 'Próximo';
 }
-document.getElementById('footerTutorial')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('tutorialBtn').click(); });
-document.getElementById('tutorialBtn').addEventListener('click', () => {
+document.getElementById('footerTutorial')?.addEventListener('click', (e) => { e.preventDefault(); abrirTutorial(e.currentTarget); });
+let origemTutorial = null;
+function abrirTutorial(origem) {
+  origemTutorial = origem;
   tutIdx = 0;
   renderTut();
   document.getElementById('tutorialModal').classList.add('open');
   document.getElementById('nextTutBtn').focus();
-});
+}
+document.getElementById('tutorialBtn').addEventListener('click', (e) => abrirTutorial(e.currentTarget));
 function fecharTutorial() {
   const modal = document.getElementById('tutorialModal');
   if (!modal.classList.contains('open')) return;
   modal.classList.remove('open');
-  document.getElementById('tutorialBtn').focus();
+  origemTutorial.focus();
 }
 document.getElementById('closeTutBtn').addEventListener('click', fecharTutorial);
 document.getElementById('prevTutBtn').addEventListener('click', () => {
@@ -3632,9 +3636,10 @@ function buildCmdEntries() {
   return entries;
 }
 
+const semAcento = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function renderCmdList(query) {
-  const q = (query || '').toLowerCase().trim();
-  const entries = buildCmdEntries().filter(e => !q || e.label.toLowerCase().includes(q) || e.tag.toLowerCase().includes(q));
+  const q = semAcento(query || '').trim();
+  const entries = buildCmdEntries().filter(e => !q || semAcento(e.label).includes(q) || semAcento(e.tag).includes(q));
   const box = document.getElementById('cmdList');
   box.innerHTML = entries.slice(0, 12).map((e, i) => `
     <button class="cmd-item" data-idx="${i}" type="button">
