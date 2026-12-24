@@ -76,8 +76,8 @@ def conferir(df: pd.DataFrame, ticker: str, oficial: Oficial) -> tuple[pd.DataFr
         certo = oficial[dia].get(ticker)
         if not certo or escala.empty:
             continue
-        perto = escala.iloc[abs(escala.index - pd.Timestamp(dia)).argsort()[:5]].median()
-        if abs(perto - 1) > MAX_DIFERENCA_ESCALA:
+        perto = escala.iloc[abs(escala.index - pd.Timestamp(dia)).argsort()[:5]]
+        if (abs(perto - 1) > MAX_DIFERENCA_ESCALA).any():  # perto de um desdobramento as escalas se misturam
             continue
         antes = linhas.get(dia)
         if antes is None or [round(float(antes[k]), 2) for k in COLUNAS[:4]] != [float(v) for v in certo[:4]]:

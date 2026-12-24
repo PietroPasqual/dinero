@@ -68,6 +68,18 @@ class TestConferencia(unittest.TestCase):
         self.assertEqual(df["timestamp"].dt.strftime("%Y-%m-%d").tolist(), ["2026-12-14", "2026-12-15", "2026-12-18"])
         self.assertEqual(n, 1)
 
+    def test_desdobramento_no_meio_do_historico_nao_cria_salto(self) -> None:
+        dias = [str(d.date()) for d in pd.bdate_range("2026-09-01", "2026-11-30")]
+        ontem = [100 + i % 3 for i in range(len(dias))]
+        for corte in range(5, len(dias) - 5, 3):
+            for fator in (10, 1.25, 1.2):
+                # O Yahoo já traz tudo ajustado; a B3 traz a escala antiga até o dia do corte.
+                yahoo = _yahoo([(d, p, p + 1, p - 1, p, 5) for d, p in zip(dias, ontem)])
+                b3_ = {d: {"BOVA11": [v * (fator if i < corte else 1) for v in (p, p + 1, p - 1, p)] + [5]}
+                       for i, (d, p) in enumerate(zip(dias, ontem))}
+                df, _ = conferir(yahoo, "BOVA11", b3_)
+                self.assertLess(df["close"].astype(float).pct_change().abs().max(), 0.03, (corte, fator))
+
     def test_queda_real_com_negocios_nunca_some(self) -> None:
         panico = _yahoo([*BASE[:2], ("2026-12-16", 10.8, 10.9, 8, 8.2, 30_000_000)])
         df, n = conferir(panico, "BOVA11", {d: {"BOVA11": v} for d, v in COMUM.items()} | {"2026-12-16": {}})
