@@ -1045,6 +1045,17 @@ const ESTRATEGIA_TEXTO = {
   momentum_banda_spot: 'Fica com tudo no ativo quando ele vale mais do que 180 dias antes, com folga de 1%. Quando vale menos, sai e espera no CDI.',
   donchian_long_only_spot: 'Compra com tudo quando o preço passa do ponto mais alto dos últimos 20 dias, em tendência de alta. Sai quando cai abaixo do ponto mais baixo de 10 dias.',
 };
+function textoEstrategia(chave, rendeSelic) {
+  const texto = ESTRATEGIA_TEXTO[chave];
+  return rendeSelic ? texto : texto.replace('volta para o CDI', 'volta a ficar parado').replace(/no CDI/g, 'parado');
+}
+function legendaAlocacao(rendeSelic) {
+  return `Azul: no ativo. Verde: ${rendeSelic ? 'no CDI' : 'parado'}.`;
+}
+function quandoCaiu(queda, dia) {
+  if (!(queda < 0)) return 'Sem queda no período';
+  return `${/^\d{4}-/.test(dia) ? 'Em' : 'Na barra'} ${dataBr(dia)}, contando do ponto mais alto até ali`;
+}
 const nomeEstrategia = texto => texto.replace(/^BR · |^Clássica · /, '');
 function cor(nome) {
   return getComputedStyle(document.body).getPropertyValue('--' + nome).trim();
@@ -1054,10 +1065,10 @@ function cor(nome) {
 function statusGates(g) {
   if (!g) return { mesmoGrafico: false, aprovada: false, texto: 'sem rodada nos 4 Gates' };
   if (g.interval && g.interval !== '1d') {
-    const r = g.overall ? 'aprovada' : 'não provada';
+    const r = g.overall && g.bonferroni_passed !== false ? 'aprovada' : 'não provada';
     return { mesmoGrafico: false, aprovada: false, texto: `sem teste diário nos 4 Gates; ${r} em candles de ${g.interval} (não operar real)` };
   }
-  return { mesmoGrafico: true, aprovada: !!g.overall, texto: g.overall ? 'aprovada nos 4 Gates' : 'não provada: reprovou nos 4 Gates (não operar real)' };
+  return { mesmoGrafico: true, aprovada: !!g.overall && g.bonferroni_passed !== false, texto: g.overall && g.bonferroni_passed !== false ? 'aprovada nos 4 Gates' : 'não provada: reprovou nos 4 Gates (não operar real)' };
 }
 
 function runStrategyWeights(name, ohlc, maxW, barrasAno = 365) {
@@ -1635,6 +1646,15 @@ function fmtPct(v, dec = 2) {
 }
 
 
+// O teste 4 só vale com p abaixo de 0,05 e da régua de Bonferroni.
+function testesGates(g) {
+  return [g.g1_ok, g.g2_ok, g.g3_ok, g.g4_ok && g.bonferroni_passed !== false];
+}
+function notaTentativas(g) {
+  const regua = (g.bonferroni_alpha != null ? g.bonferroni_alpha : 0.05).toFixed(5).replace('.', ',');
+  return `Este foi o teste nº ${g.tests_on_symbol || 1} neste ativo. Quanto mais tentativas, mais fácil uma passar por sorte, então a régua aperta. Nesta rodada, o teste 4 exigia p menor que ${regua} (Bonferroni, que conta também os testes planejados no mesmo lote).`;
+}
+
 function renderGatesPanel() {
   const map = EMBEDDED_DATA.gatesByKey || {};
   const key = `${state.asset}|${state.strategy}`;
@@ -1649,20 +1669,18 @@ function renderGatesPanel() {
     rowsEl.innerHTML = `<div class="port-desc">Rode <code>python cli.py gates --market brasil_cdi --symbol ${state.asset} --strategy ${state.strategy} --interval 1d --days 1825</code> para auditar.</div>`;
     return;
   }
-  const st = statusGates(g);
+  const st = statusGates(g), passou = testesGates(g);
   vEl.textContent = st.mesmoGrafico
-    ? `Passou em ${[g.g1_ok, g.g2_ok, g.g3_ok, g.g4_ok].filter(Boolean).length} dos 4 testes`
+    ? `Passou em ${passou.filter(Boolean).length} dos 4 testes`
     : `Sem teste diário. Abaixo, o teste em candles de ${g.interval}`;
   vEl.className = st.aprovada ? 'pos' : 'neg';
   dEl.textContent = [g.interval === '1d' ? 'Preços diários' : `Candles de ${g.interval}`, g.timestamp && `testada em ${dataBr(g.timestamp)}`].filter(Boolean).join(', ');
   const items = [
-    { lbl: 'Funcionou no período de treino?', num: `Lucro ÷ perda (PF) ${g.g1_pf.toFixed(2)} · ajustes lucrativos ${g.g1_plato.toFixed(0)}%`, ok: g.g1_ok },
-    { lbl: 'No treino, foi mais que sorte?', num: `Com preços embaralhados, foi igual ou melhor em ${(g.g2_p * 100).toFixed(1)}% das vezes (p ${g.g2_p.toFixed(4)})`, ok: g.g2_ok },
-    { lbl: 'Venceu em um período que não conhecia?', num: `${fmtPct(g.g3_ret, 1)} em ${g.g3_trades} operações${g.g3_cdi != null ? ` · CDI ${fmtPct(g.g3_cdi, 1)}` : ''}${g.g3_bh != null ? ` · segurar ${fmtPct(g.g3_bh, 1)}` : ''}${g.g3_mix != null ? ` · parada ${fmtPct(g.g3_mix, 1)}` : ''}`, ok: g.g3_ok },
-    { lbl: 'Fora do treino, foi mais que sorte?', num: `Com preços embaralhados, foi igual ou melhor em ${(g.g4_p * 100).toFixed(1)}% das vezes (p ${g.g4_p.toFixed(4)})`, ok: g.g4_ok },
+    { lbl: 'Funcionou no período de treino?', num: `Lucro ÷ perda (PF) ${g.g1_pf.toFixed(2)} · ajustes lucrativos ${g.g1_plato.toFixed(0)}%`, ok: passou[0] },
+    { lbl: 'No treino, foi mais que sorte?', num: `Com preços embaralhados, foi igual ou melhor em ${(g.g2_p * 100).toFixed(1)}% das vezes (p ${g.g2_p.toFixed(4)})`, ok: passou[1] },
+    { lbl: 'Venceu em um período que não conhecia?', num: `${fmtPct(g.g3_ret, 1)} em ${g.g3_trades} ${g.g3_trades === 1 ? 'operação' : 'operações'}${g.g3_cdi != null ? ` · CDI ${fmtPct(g.g3_cdi, 1)}` : ''}${g.g3_bh != null ? ` · segurar ${fmtPct(g.g3_bh, 1)}` : ''}${g.g3_mix != null ? ` · parada ${fmtPct(g.g3_mix, 1)}` : ''}`, ok: passou[2] },
+    { lbl: 'Fora do treino, foi mais que sorte?', num: `Com preços embaralhados, foi igual ou melhor em ${(g.g4_p * 100).toFixed(1)}% das vezes (p ${g.g4_p.toFixed(4)})`, ok: passou[3] },
   ];
-  const bonfAlpha = g.bonferroni_alpha != null ? g.bonferroni_alpha.toFixed(5) : '0.05000';
-  const nTests = g.tests_on_symbol || 1;
   rowsEl.innerHTML = items.map((it, i) => `
     <div class="gate-row">
       <span>${i + 1}. ${it.lbl}<small>${it.num.replace(/(\d)\.(\d)/g, '$1,$2')}</small></span>
@@ -1670,7 +1688,7 @@ function renderGatesPanel() {
     </div>
   `).join('') + `
     <div class="port-desc" style="margin-top:var(--e2);">
-      Já foram ${nTests} testes neste ativo. Quanto mais tentativas, mais fácil uma passar por sorte, então a régua aperta: hoje exige p menor que ${bonfAlpha.replace('.', ',')} (Bonferroni).
+      ${notaTentativas(g)}
     </div>
     ${!g.overall && g.sharpe_min ? `<div class="port-desc" style="margin-top:var(--e2);"><strong>Não provada não é impossível:</strong> com ${String(g.g3_anos).replace('.', ',')} anos de teste, só uma vantagem muito grande apareceria (Sharpe de uns ${String(g.sharpe_min).replace('.', ',')} acima do CDI).</div>` : ''}
   `;
@@ -1696,7 +1714,7 @@ function renderResposta() {
   if (t.textContent !== titulo) t.textContent = titulo;
   const comDatas = /^\d{4}-/.test(dates[0]);
   document.getElementById('verdictMsg').textContent = `${fmtBRL(state.capital, 0)} em ${tituloAtivo(state.asset)}, ${comDatas
-    ? `de ${dataBr(dates[0])} a ${dataBr(dates.at(-1))}` : `por ${dates.length} dias`}, teriam virado, já descontado o imposto estimado:`;
+    ? `de ${dataBr(dates[0])} a ${dataBr(dates.at(-1))}` : `ao longo de ${dates.length} barras`}, teriam virado, já descontado o imposto estimado:`;
   const linhas = [['estrategia', nome, 'serie'], ['cdi', 'Deixar no CDI', 'cdi'], ['segurar', 'Só comprar e segurar', 'amber']];
   document.getElementById('regua').innerHTML = linhas.map(([chave, rotulo, tom]) => `
     <div class="regua-linha">
@@ -1708,7 +1726,7 @@ function renderResposta() {
   const selo = document.getElementById('verdictStatus');
   selo.textContent = st.aprovada ? 'Aprovada nos 4 Gates, só para simulação' : `${st.mesmoGrafico ? 'Não aprovada nos 4 Gates' : 'Sem teste diário nos 4 Gates'}: não use com dinheiro de verdade`;
   selo.className = 'verdict-status ' + (st.aprovada ? 'good' : st.mesmoGrafico ? 'bad' : 'warn');
-  document.getElementById('estrategiaTexto').textContent = ESTRATEGIA_TEXTO[state.strategy];
+  document.getElementById('estrategiaTexto').textContent = textoEstrategia(state.strategy, state.useCdi);
 }
 
 function updateSidebarKPIs() {
@@ -1731,7 +1749,7 @@ function updateSidebarKPIs() {
   set('kpiExcess', (m.excessCdi >= 0 ? '+' : '') + virg(m.excessCdi, 2) + ' p.p.', 'kpi-val ' + (m.excessCdi >= 0 ? 'pos' : 'neg'));
   set('kpiPctCdi', 'Em pontos percentuais.' + (m.retPct > 0 && m.pctOfCdi > 0 ? ` A estratégia ganhou ${virg(m.pctOfCdi, 1)}% do que o CDI ganhou.` : ''));
   set('kpiDd', virg(m.maxDd, 2) + '%');
-  set('kpiDdDia', m.maxDdDate ? `Em ${dataBr(m.maxDdDate)}, contando do ponto mais alto até ali` : 'Sem queda no período');
+  set('kpiDdDia', quandoCaiu(m.maxDd, m.maxDdDate));
   set('kpiSharpe', virg(m.sharpeCdi, 2));
   set('kpiSortino', `Acima de zero, compensou mais que o CDI. Contando só as quedas (Sortino): ${virg(m.sortinoCdi, 2)}.`);
   set('kpiParada', fraseParada(m, m.parada, m.avgExp, m.cdiPct));
@@ -2246,7 +2264,7 @@ function renderAllocPane() {
 
   if (state.allocMode === 'alloc') {
     document.getElementById('allocTitle').textContent = 'Quanto estava investido em cada dia';
-    document.getElementById('allocLegenda').textContent = 'Azul: no ativo. Verde: no CDI.';
+    document.getElementById('allocLegenda').textContent = legendaAlocacao(state.useCdi);
     const caixa = cor('cdi') + '4d', risco = cor('serie');
     drawGridY(ctx, w, h, 0, 100, v => Math.round(v) + '%', 2);
     for (let i = start; i < end; i++) {
@@ -3145,7 +3163,7 @@ function aporteSalvo(texto) {
 
 // O preço pago só vale para o ativo da compra. Devolve o aviso quando a tela mostra outro.
 function outroAtivo(aporte, ativo, csv) {
-  if (!aporte.asset) return 'Seu aporte foi salvo sem o ativo. Escolha o ativo no topo da página e clique em "Focar a partir daqui".';
+  if (!aporte.asset) return 'Seu aporte foi salvo sem o ativo. Escolha o ativo no topo da página e clique em “Calcular”.';
   if (aporte.asset === 'CUSTOM') return ativo === 'CUSTOM' && aporte.csv === csv ? '' : `Seu aporte é do arquivo ${aporte.csv}. Abra esse arquivo na aba “Abrir arquivo” para ver os números.`;
   return aporte.asset === ativo ? '' : `Seu aporte é em ${aporte.asset}. Escolha ${aporte.asset} no topo da página para ver os números.`;
 }

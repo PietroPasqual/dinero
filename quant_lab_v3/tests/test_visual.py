@@ -118,6 +118,44 @@ class TestEntendimento(unittest.TestCase):
         self.assertAlmostEqual(r["estrategia"], 96)
         self.assertAlmostEqual(r["segurar"], 40)
 
+    def test_teste_4_so_passa_abaixo_da_regua_de_bonferroni(self) -> None:
+        base = {"g1_ok": False, "g2_ok": False, "g3_ok": False, "g4_ok": True, "g4_p": 0.0495}
+        r = _rodar_js(["testesGates"], f"""const b = {json.dumps(base)};
+            return [testesGates({{...b, bonferroni_passed: false}}), testesGates({{...b, bonferroni_passed: true}})];""")
+        self.assertEqual(r, [[False, False, False, False], [False, False, False, True]])
+
+    def test_aprovacao_exige_a_regua_de_bonferroni(self) -> None:
+        r = _rodar_js(["statusGates"], """return [false, true].map(b =>
+            statusGates({interval: '1d', overall: true, bonferroni_passed: b}).aprovada);""")
+        self.assertEqual(r, [False, True])
+
+    def test_nota_dos_testes_fala_da_rodada_e_nao_de_hoje(self) -> None:
+        nota = _rodar_js(["notaTentativas"], "return notaTentativas({tests_on_symbol: 1, bonferroni_alpha: 0.05});")
+        self.assertIn("Este foi o teste nº 1 neste ativo", nota)
+        self.assertIn("exigia p menor que 0,05000", nota)
+        self.assertNotIn("hoje", nota)
+        self.assertIn("conta também os testes planejados no mesmo lote", nota)
+
+    def test_avisos_so_citam_botoes_que_existem(self) -> None:
+        aviso = _rodar_js(["outroAtivo"], "return outroAtivo({asset: null}, 'BTCBRL', null);")
+        botao = re.search(r'id="applyAporteBtn"[^>]*>([^<]+)<', HTML).group(1).strip()
+        self.assertIn(f"“{botao}”", aviso)
+
+    def test_dinheiro_parado_sem_selic_nao_e_chamado_de_cdi(self) -> None:
+        textos = re.search(r"(?ms)^const ESTRATEGIA_TEXTO = \{.*?^\};", HTML).group(0).replace("const ", "globalThis.")
+        r = _rodar_js(["textoEstrategia", "legendaAlocacao"], textos + """
+            return [Object.keys(ESTRATEGIA_TEXTO).map(e => textoEstrategia(e, false)).concat(legendaAlocacao(false)),
+                    [textoEstrategia('vol_target_cdi_br', true), legendaAlocacao(true)]];""")
+        for texto in r[0]:
+            self.assertNotRegex(texto, r"(fica|espera|volta para|Verde:|Deixa pelo menos 80%|Fica) (no|o) CDI")
+        self.assertEqual(r[1], ["Compra só quando o preço está acima da média de 100 dias. Quanto mais o preço balança, "
+                                "menos dinheiro ela arrisca. O resto fica no CDI.", "Azul: no ativo. Verde: no CDI."])
+
+    def test_dia_da_pior_queda(self) -> None:
+        r = _rodar_js(["dataBr", "quandoCaiu"], "return [quandoCaiu(0, '2025-01-01'), quandoCaiu(-5, '2025-10-15'), quandoCaiu(-5, '17')];")
+        self.assertEqual(r, ["Sem queda no período", "Em 15/10/2025, contando do ponto mais alto até ali",
+                             "Na barra 17, contando do ponto mais alto até ali"])
+
     def test_resposta_vem_antes_do_grafico(self) -> None:
         self.assertLess(HTML.index('id="plainVerdict"'), HTML.index('id="mainCanvas"'))
         self.assertLess(HTML.index('id="mainCanvas"'), HTML.index('class="mkt-strip"'))
