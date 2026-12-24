@@ -61,7 +61,7 @@ class TestMeuAporte(unittest.TestCase):
         corpo = re.search(r"(?ms)^function computeAporteMetrics\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
         self.assertIn("entradaAporte(dates, state.myAporte.date)", corpo)
         self.assertNotIn("idx = dates.length - 1", corpo)
-        self.assertEqual(corpo.count("limparAporte()"), 2)
+        self.assertEqual(corpo.count("limparAporte()"), 2)  # sem aporte e sem cálculo
 
 
 if __name__ == "__main__":

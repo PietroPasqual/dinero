@@ -576,6 +576,8 @@ input[type="range"] { height: 22px; }
   border-bottom: 1px solid rgba(255,255,255,0.05);
 }
 .cmp-row { cursor: pointer; transition: background 0.12s; }
+.cmp-nome { all: unset; cursor: pointer; }
+.cmp-nome:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .cmp-row:hover { background: rgba(41, 98, 255, 0.12); }
 .cmp-row.active-row { background: rgba(41, 98, 255, 0.22); color: #fff; font-weight: 600; }
 .tip {
@@ -1382,7 +1384,7 @@ body.light-theme #dataFreshness { color:#475569; }
             <div class="kpi-sub" id="kpiCashTime">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Custos &amp; Trades</div>
+            <div class="kpi-label">Custos &amp; Trades<span class="tip" title="Taxas de cada compra e venda da estratégia. Não inclui o ajuste diário que mantém o peso no alvo quando o preço muda, então o custo real é um pouco maior.">?</span></div>
             <div class="kpi-val" id="kpiFees">—</div>
             <div class="kpi-sub" id="kpiTrades">—</div>
           </div>
@@ -1436,15 +1438,15 @@ body.light-theme #dataFreshness { color:#475569; }
           <summary><span>Ajustar Capital, Taxas e Peso Máximo</span><span class="fold-hint">expandir</span></summary>
         <div class="slider-row">
           <div class="slider-head"><span>Capital Inicial</span><span id="capLabel">R$ 10.000</span></div>
-          <input id="capSlider" type="range" min="1000" max="100000" step="1000" value="10000">
+          <input id="capSlider" type="range" aria-label="Capital inicial" min="1000" max="100000" step="1000" value="10000">
         </div>
         <div class="slider-row">
           <div class="slider-head"><span>Taxa + Slippage / lado</span><span id="feeLabel">0,15%</span></div>
-          <input id="feeSlider" type="range" min="0" max="0.50" step="0.01" value="0.15">
+          <input id="feeSlider" type="range" aria-label="Taxa por operação" min="0" max="0.50" step="0.01" value="0.15">
         </div>
         <div class="slider-row">
           <div class="slider-head"><span>Peso Máx. em Risco (BR)</span><span id="maxWLabel">50%</span></div>
-          <input id="maxWSlider" type="range" min="10" max="100" step="5" value="50">
+          <input id="maxWSlider" type="range" aria-label="Peso máximo no ativo" min="10" max="100" step="5" value="50">
         </div>
         </details>
 
@@ -1466,19 +1468,13 @@ body.light-theme #dataFreshness { color:#475569; }
             <input id="aporteDate" class="field-in" type="date" value="2025-06-01">
           </div>
           <div>
-            <label class="field-lbl" for="aporteTime">Hora (BRT)</label>
-            <input id="aporteTime" class="field-in" type="time" value="10:00">
-          </div>
-        </div>
-        <div class="form-row">
-          <div>
             <label class="field-lbl" for="aporteValor">Valor Investido (R$)</label>
             <input id="aporteValor" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="10" data-max="1000000000" value="5.000" required>
           </div>
-          <div>
-            <label class="field-lbl" for="aportePreco">Preço Pago (opc.)</label>
-            <input id="aportePreco" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1e-08" data-max="1000000000" placeholder="Auto (dia)">
-          </div>
+        </div>
+        <div style="margin-bottom:8px;">
+          <label class="field-lbl" for="aportePreco">Preço Pago (opcional)</label>
+          <input id="aportePreco" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1e-08" data-max="1000000000" placeholder="Vazio: fechamento do dia">
         </div>
         <div class="aporte-actions">
           <button id="applyAporteBtn" class="btn active" type="button">Focar a partir daqui</button>
@@ -1519,7 +1515,7 @@ body.light-theme #dataFreshness { color:#475569; }
           </div>
         </div>
         <div id="apNote" class="port-desc" style="margin-top:10px;">
-          Defina data, hora e valor do seu aporte e clique em <strong>Focar a partir daqui</strong> para iniciar o gráfico na sua entrada e comparar a evolução contra o CDI real.
+          Escolha no topo o ativo que você comprou, preencha a data e o valor e clique em <strong>Focar a partir daqui</strong> para iniciar o gráfico na sua entrada e comparar a evolução contra o CDI real.
         </div>
       </div>
 
@@ -1704,7 +1700,7 @@ const state = {
   allocMode: 'alloc',
   chartType: 'candles',
   forecastHorizon: 30,
-  myAporte: null, // { active, date, time, amount, customPrice, idx } // 'alloc' | 'dd'
+  myAporte: null, // { active, date, amount, customPrice, asset, csv, idx }
   overlays: { ema20: true, ema100: true, bb: false, donchian: false, signals: true, riskwall: false, volcone: false },
   viewStart: 0,
   viewEnd: EMBEDDED_DATA.dates.length,
@@ -2166,7 +2162,6 @@ function aliquotaRendaFixa(dias) {
   return dias <= 180 ? 0.225 : dias <= 360 ? 0.20 : dias <= 720 ? 0.175 : 0.15;
 }
 
-// O Tesouro também paga à B3 0,20% ao ano de custódia sobre o saldo.
 // Taxa ao ano que leva os depósitos até `final`, contando quando cada um entrou.
 function retornoAnual(valor, mensal, meses, final) {
   let menor = 0.5, maior = 2;  // fator de um mês
@@ -2180,6 +2175,7 @@ function retornoAnual(valor, mensal, meses, final) {
 }
 
 // CDB e Tesouro pagam a tabela regressiva. LCI e LCA emitidas a partir de 1/1/2027 pagam 5% (Lei 15.588/2026).
+// O Tesouro também paga à B3 0,20% ao ano de custódia sobre o saldo.
 // Com `mensal`, há um depósito igual no começo de cada mês seguinte, com prazo e imposto próprios.
 // `cdiDia` pode ser uma função do mês do depósito, para quando os juros mudam no caminho.
 function compararRendaFixa({ valor, mensal = 0, meses, cdiDia, cdbPct, lciPct, lciNova, ipcaTaxa, inflacao }) {
@@ -2444,6 +2440,9 @@ function recompute() {
 // ── Formatting helpers ─────────────────────────────────────────────
 function fmtBRL(v, dec = 2) {
   return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+function precoTela(v, dec) {
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 function fmtPct(v, dec = 2) {
   return (v >= 0 ? '+' : '') + v.toFixed(dec).replace('.', ',') + '%';
@@ -2771,7 +2770,7 @@ function renderMainPane() {
 
   const yOf = (p) => PAD_T + ((maxP - p) / Math.max(maxP - minP, 1e-12)) * plotH;
 
-  drawGridY(ctx, w, h, minP, maxP, v => decimals === 0 ? Math.round(v).toLocaleString('pt-BR') : v.toFixed(3), 5);
+  drawGridY(ctx, w, h, minP, maxP, v => precoTela(v, decimals), 5);
   ctx.save();
   ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, plotH); ctx.clip();
 
@@ -2893,7 +2892,7 @@ function renderMainPane() {
       ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(ax, PAD_T); ctx.lineTo(ax, h - PAD_B); ctx.stroke();
       ctx.setLineDash([]);
-      const lbl = `ENTRADA ${state.myAporte.date} ${state.myAporte.time}`;
+      const lbl = `ENTRADA ${state.myAporte.date}`;
       ctx.font = '10.5px "JetBrains Mono", monospace';
       const tw = ctx.measureText(lbl).width + 10;
       const bx = Math.min(PAD_L + plotW - tw - 2, Math.max(PAD_L + 2, ax + 4));
@@ -3076,7 +3075,7 @@ function updateHud() {
   const idx = (state.hoverIdx >= 0 && state.hoverIdx < computed.dates.length) ? state.hoverIdx : computed.dates.length - 1;
   const { ohlc, dates, selic, pos, eq, decimals } = computed;
   const up = ohlc.c[idx] >= ohlc.o[idx];
-  const fP = v => decimals === 0 ? Math.round(v).toLocaleString('pt-BR') : v.toFixed(4);
+  const fP = v => precoTela(v, decimals);
   document.getElementById('hudDate').textContent = dates[idx];
   document.getElementById('hudO').textContent = fP(ohlc.o[idx]);
   document.getElementById('hudH').textContent = fP(ohlc.h[idx]);
@@ -3084,10 +3083,19 @@ function updateHud() {
   const cEl = document.getElementById('hudC');
   cEl.textContent = fP(ohlc.c[idx]);
   cEl.className = up ? 'hud-up' : 'hud-dn';
-  document.getElementById('hudSelic').textContent = (selic[idx] * 100).toFixed(4) + '%';
+  document.getElementById('hudSelic').textContent = (selic[idx] * 100).toFixed(4).replace('.', ',') + '%';
   const wPct = Math.round(pos[idx] * 100);
   document.getElementById('hudWeight').textContent = `${wPct}% / ${100 - wPct}%`;
   document.getElementById('hudEq').textContent = fmtBRL(eq[idx], 0);
+}
+
+// Primeira barra dos últimos `dias` dias corridos. Sem datas, cada barra conta como um dia.
+function inicioPeriodo(dates, dias) {
+  const ultima = Date.parse(dates[dates.length - 1] + 'T00:00:00Z');
+  if (!dias) return 0;
+  if (!Number.isFinite(ultima) || !/^\d{4}-/.test(dates[0])) return Math.max(0, dates.length - dias);
+  const corte = new Date(ultima - dias * 86400000).toISOString().slice(0, 10);
+  return dates.findIndex(d => d > corte);
 }
 
 function renderAll() {
@@ -3099,10 +3107,12 @@ function renderAll() {
   document.querySelectorAll('.tf-btn').forEach(btn => {
     const n = computed.dates.length;
     const days = Number(btn.dataset.days);
-    const active = state.viewEnd === n && (state.viewStart === 0 ? days === 0 : n - state.viewStart === days);
+    const active = state.viewEnd === n && (state.viewStart === 0 ? days === 0 : days > 0 && state.viewStart === inicioPeriodo(computed.dates, days));
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active);
   });
+  document.getElementById('chipBtc').classList.toggle('active-mkt', state.asset === 'BTCBRL');
+  document.getElementById('chipUsdt').classList.toggle('active-mkt', state.asset === 'USDTBRL');
   renderMainPane();
   renderEquityPane();
   renderAllocPane();
@@ -3210,10 +3220,7 @@ document.getElementById('moreControlsBtn').addEventListener('click', event => {
 
 // ── UI Wiring ──────────────────────────────────────────────────────
 document.getElementById('assetSelect').addEventListener('change', (e) => {
-  state.asset = e.target.value;
-  const n = getActiveSeries().dates.length;
-  state.viewStart = 0; state.viewEnd = n;
-  recompute();
+  selectAssetQuick(e.target.value);
 });
 
 document.getElementById('strategySelect').addEventListener('change', (e) => {
@@ -3286,6 +3293,7 @@ document.getElementById('capSlider').addEventListener('input', (e) => {
   state.capital = Number(e.target.value);
   document.getElementById('capLabel').textContent = fmtBRL(state.capital, 0);
   recompute();
+  renderBrazilianPortfolios();
 });
 document.getElementById('feeSlider').addEventListener('input', (e) => {
   state.feePct = Number(e.target.value);
@@ -3308,14 +3316,15 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
     const { erro, datas: lidas, o, h, l, c } = lerCsv(textoDoArquivo(reader.result));
     if (erro) { document.getElementById('csvStatus').textContent = erro; return; }
     const dates = lidas || c.map((_, i) => String(i + 1));
-    state.customAsset = { dates, selic: selicPorData(dates), ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
+    state.customAsset = { nome: file.name, dates, selic: selicPorData(dates), ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
     const sel = document.getElementById('assetSelect');
-    if (!sel.querySelector('option[value="CUSTOM"]')) {
-      const opt = document.createElement('option');
+    let opt = sel.querySelector('option[value="CUSTOM"]');
+    if (!opt) {
+      opt = document.createElement('option');
       opt.value = 'CUSTOM';
-      opt.textContent = 'CSV · ' + file.name.slice(0, 18);
       sel.appendChild(opt);
     }
+    opt.textContent = 'CSV · ' + file.name.slice(0, 18);
     sel.value = 'CUSTOM';
     state.asset = 'CUSTOM';
     state.viewStart = 0; state.viewEnd = dates.length;
@@ -3358,9 +3367,15 @@ function renderB3Catalog() {
         <span>${r.ticker} · ${r.nome}</span>
         <span class="b3-badge ${r.tipo === 'acao' ? 'isento' : ''}">${r.ir}</span>
       </div>
-      <div class="port-desc">${r.setor} · Use CSV exportado do TradingView na aba CSV Local ou <code>cli.py grafico --symbol ${r.ticker} --market b3_avista</code>.</div>
+      <div class="port-desc">${r.setor} · ${EMBEDDED_DATA.extraAssets?.[r.ticker]
+        ? `Já está no painel. <button class="mini-btn" data-ativo="${r.ticker}" type="button">Ver no gráfico</button>`
+        : 'Para ver aqui, abra na aba CSV Local um arquivo exportado do TradingView.'}</div>
     </div>
   `).join('');
+  list.querySelectorAll('[data-ativo]').forEach(btn => btn.addEventListener('click', () => {
+    selectAssetQuick(btn.dataset.ativo);
+    document.getElementById('mainCanvas').scrollIntoView({ block: 'center' });
+  }));
 }
 
 document.getElementById('b3AllBtn').addEventListener('click', () => { b3Filter = 'all'; setB3Btn('b3AllBtn'); renderB3Catalog(); });
@@ -3470,7 +3485,7 @@ function renderComparisonTable() {
   const tbody = document.getElementById('cmpBody');
   tbody.innerHTML = rows.map(r => `
     <tr class="cmp-row ${r.val === state.strategy ? 'active-row' : ''}" data-strat="${r.val}">
-      <td>${r.lbl}</td>
+      <td><button class="cmp-nome" type="button">${r.lbl}</button></td>
       <td class="r ${r.ret >= 0 ? 'pos' : 'neg'}">${fmtPct(r.ret, 1)}</td>
       <td class="r ${r.liq >= 0 ? 'pos' : 'neg'}">${fmtPct(r.liq, 1)}</td>
       <td class="r ${r.exc >= 0 ? 'pos' : 'neg'}">${(r.exc >= 0 ? '+' : '') + r.exc.toFixed(1).replace('.', ',')}</td>
@@ -3482,6 +3497,7 @@ function renderComparisonTable() {
       state.strategy = tr.dataset.strat;
       document.getElementById('strategySelect').value = state.strategy;
       recompute();
+      document.querySelector('#cmpBody .active-row button').focus({ preventScroll: true });
     });
   });
 }
@@ -3505,7 +3521,17 @@ document.getElementById('exportCsvBtn').addEventListener('click', () => {
 });
 
 document.getElementById('exportPngBtn').addEventListener('click', () => {
-  const canvas = document.getElementById('mainCanvas');
+  const grafico = document.getElementById('mainCanvas');
+  const escala = grafico.width / grafico.clientWidth, topo = Math.round(34 * escala);
+  const canvas = Object.assign(document.createElement('canvas'), { width: grafico.width, height: grafico.height + topo });
+  const ctx = canvas.getContext('2d'), claro = document.body.classList.contains('light-theme');
+  ctx.fillStyle = claro ? '#ffffff' : '#131722';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = claro ? '#17253a' : '#ffffff';
+  ctx.font = `600 ${Math.round(14 * escala)}px sans-serif`;
+  const { dates } = computed;
+  ctx.fillText(`${state.asset === 'CUSTOM' ? nomeCsv() : state.asset} · ${dates[state.viewStart]} a ${dates[state.viewEnd - 1]}`, 12 * escala, 22 * escala, canvas.width - 24 * escala);
+  ctx.drawImage(grafico, 0, topo);
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
   a.download = `dinero_${state.asset}_${state.strategy}.png`;
@@ -3546,8 +3572,6 @@ function selectAssetQuick(sym) {
   document.getElementById('assetSelect').value = sym;
   const n = getActiveSeries().dates.length;
   state.viewStart = 0; state.viewEnd = n;
-  document.getElementById('chipBtc').classList.toggle('active-mkt', sym === 'BTCBRL');
-  document.getElementById('chipUsdt').classList.toggle('active-mkt', sym === 'USDTBRL');
   recompute();
 }
 
@@ -3643,6 +3667,22 @@ function hojeFocus() {
   return [new Date().toISOString().slice(0, 10), (EMBEDDED_DATA.focus || {}).data || ''].sort().pop();
 }
 
+function notaImposto({ meses, lciNova }, comMensal, aliquota, virg) {
+  const curto = meses < 6;
+  const minimo = 'A LCI e a LCA têm prazo mínimo de 6 meses, então ';
+  const lci = curto ? ` ${minimo}não há LCI ou LCA nova para este prazo.` : '';
+  if (!comMensal) return `O CDB e o Tesouro pagam ${virg(aliquota * 100, 1)}% de imposto sobre o ganho.${lci}`;
+  return (curto ? `No CDB e no Tesouro, todos os depósitos pagam 22,5% de imposto sobre o ganho.${lci}`
+    : `No CDB e no Tesouro, cada depósito paga imposto pelo seu prazo: o primeiro, ${virg(aliquota * 100, 1)}% do ganho; os últimos, 22,5%. ${minimo}os últimos depósitos podem não caber nelas.`)
+    + (lciNova ? '' : ' A isenção vale só para o primeiro depósito: os outros já são títulos de 2027 em diante.')
+    + ' A conta supõe a mesma taxa em todos os depósitos.';
+}
+
+// De 2027 em diante, só quem já tem o título fica sem imposto.
+function opcaoLciAntiga(hoje) {
+  return hoje > '2026-12-31' ? 'Já tenho, emitida até 31/12/2026 (sem imposto)' : 'Até 31/12/2026 (sem imposto)';
+}
+
 function mostrarRenda() {
   const num = id => numeroBr(document.getElementById(id).value);
   const cdiDia = selicDiariaAtual(), virg = (x, d) => x.toFixed(d).replace('.', ',');
@@ -3664,15 +3704,14 @@ function mostrarRenda() {
   saida.innerHTML = `<p>${inicio}, <strong>se os juros ficarem como estão</strong>:</p>
     ${tabela(r.opcoes)}
     ${cenario}
-    <p>Neste prazo, essa LCI ou LCA empata com um CDB de <strong>${virg(r.cdbEquivalente, 0)}% do CDI</strong>. ${comMensal
-      ? `No CDB e no Tesouro, cada depósito paga imposto pelo seu prazo: o primeiro, ${virg(r.aliquota * 100, 1)}% do ganho; os últimos, 22,5%. A LCI e a LCA têm prazo mínimo de 6 meses, então os últimos depósitos podem não caber nelas.${entrada.lciNova ? '' : ' A isenção vale só para o primeiro depósito: os outros já são títulos de 2027 em diante.'} A conta supõe a mesma taxa em todos os depósitos.`
-      : `O CDB e o Tesouro pagam ${virg(r.aliquota * 100, 1)}% de imposto sobre o ganho.`}</p>
+    <p>Neste prazo, essa LCI ou LCA empata com um CDB de <strong>${virg(r.cdbEquivalente, 0)}% do CDI</strong>. ${notaImposto(entrada, comMensal, r.aliquota, virg)}</p>
     <p>CDI usado na primeira conta: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
 }
 document.getElementById('rendaBtn').addEventListener('click', () => {
   const f = EMBEDDED_DATA.focus, anos = f ? anosFocus(f.ipca, hojeFocus()).slice(0, 2) : [];
   document.getElementById('rendaInflacaoDica').textContent = anos.length
     ? `Para comparar: o mercado espera inflação de ${anos.map(a => `${f.ipca[a].toFixed(1).replace('.', ',')}% em ${a}`).join(' e ')} (Focus).` : '';
+  document.querySelector('#rendaLciNova option[value="nao"]').textContent = opcaoLciAntiga(hojeFocus());
   rendaDialog.showModal();
 });
 document.getElementById('rendaFechar').addEventListener('click', () => rendaDialog.close());
@@ -3737,8 +3776,8 @@ document.querySelectorAll('.tf-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const days = Number(btn.dataset.days);
     const n = computed.dates.length;
-    if (days === 0 || days >= n) { state.viewStart = 0; state.viewEnd = n; }
-    else { state.viewStart = Math.max(0, n - days); state.viewEnd = n; }
+    state.viewStart = inicioPeriodo(computed.dates, days);
+    state.viewEnd = n;
     renderAll();
   });
 });
@@ -3768,16 +3807,23 @@ function buildCmdEntries() {
       },
     });
   });
+  const abrir = seletor => () => {
+    const alvo = document.querySelector(seletor);
+    alvo.click();
+    alvo.scrollIntoView({ block: 'center' });
+  };
+  entries.push(
+    { label: 'Meu Aporte (acompanhar o que você já comprou)', tag: 'AJUDA', act: abrir('[data-tab="aporteTab"]') },
+    { label: 'CSV Local (abrir um arquivo de preços)', tag: 'AJUDA', act: abrir('[data-tab="importTab"]') },
+    { label: 'Como o imposto (IR) é estimado?', tag: 'AJUDA', act: abrir('#irHelpBtn') },
+    { label: 'Abrir o tutorial', tag: 'AJUDA', act: () => document.getElementById('tutorialBtn').click() },
+  );
   B3_ITEMS.forEach(b => {
+    const noPainel = EMBEDDED_DATA.extraAssets?.[b.ticker];
     entries.push({
       label: `${b.ticker} · ${b.nome} (${b.setor})`,
-      tag: 'B3',
-      act: () => {
-        document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
-        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-        document.querySelector('.tab-btn[data-tab="b3Tab"]').classList.add('active');
-        document.getElementById('b3Tab').classList.add('active');
-      },
+      tag: noPainel ? 'ATIVO' : 'B3',
+      act: noPainel ? () => selectAssetQuick(b.ticker) : abrir('[data-tab="b3Tab"]'),
     });
   });
   return entries;
@@ -3788,7 +3834,11 @@ function renderCmdList(query) {
   const q = semAcento(query || '').trim();
   const entries = buildCmdEntries().filter(e => !q || semAcento(e.label).includes(q) || semAcento(e.tag).includes(q));
   const box = document.getElementById('cmdList');
-  box.innerHTML = entries.slice(0, 12).map((e, i) => `
+  if (!entries.length) {
+    box.innerHTML = '<p>Nada encontrado. Tente o nome de um ativo, uma estratégia, "aporte" ou "imposto".</p>';
+    return;
+  }
+  box.innerHTML = entries.map((e, i) => `
     <button class="cmd-item" data-idx="${i}" type="button">
       <span>${e.label}</span>
       <span class="cmd-tag">${e.tag}</span>
@@ -3796,13 +3846,22 @@ function renderCmdList(query) {
   `).join('');
   box.querySelectorAll('.cmd-item').forEach(btn => {
     btn.addEventListener('click', () => {
+      fecharBusca();
       entries[Number(btn.dataset.idx)].act();
-      document.getElementById('cmdModal').classList.remove('open');
     });
   });
 }
 
+let origemBusca = null;
+function fecharBusca() {
+  const modal = document.getElementById('cmdModal');
+  if (!modal.classList.contains('open')) return;
+  modal.classList.remove('open');
+  if (origemBusca) origemBusca.focus();
+}
+
 function openCmdModal() {
+  if (!document.getElementById('cmdModal').classList.contains('open')) origemBusca = document.activeElement;
   const inp = document.getElementById('cmdInput');
   inp.value = '';
   renderCmdList('');
@@ -3811,15 +3870,26 @@ function openCmdModal() {
 }
 
 document.getElementById('searchBtn').addEventListener('click', openCmdModal);
-document.getElementById('closeCmdBtn').addEventListener('click', () => document.getElementById('cmdModal').classList.remove('open'));
+document.getElementById('closeCmdBtn').addEventListener('click', fecharBusca);
 document.getElementById('cmdInput').addEventListener('input', (e) => renderCmdList(e.target.value));
+document.getElementById('cmdInput').addEventListener('keydown', (e) => {
+  const primeiro = document.querySelector('#cmdList .cmd-item');
+  if (e.key === 'Enter' && primeiro) { e.preventDefault(); primeiro.click(); }
+});
+// O Tab dá a volta dentro da busca enquanto ela está aberta.
+document.getElementById('cmdModal').addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const itens = [...e.currentTarget.querySelectorAll('button, input')];
+  const fim = e.shiftKey ? itens[0] : itens[itens.length - 1];
+  if (document.activeElement === fim) { e.preventDefault(); (e.shiftKey ? itens[itens.length - 1] : itens[0]).focus(); }
+});
 window.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (!document.getElementById('tutorialModal').classList.contains('open')) openCmdModal();
   } else if (e.key === 'Escape') {
-    document.getElementById('cmdModal').classList.remove('open');
+    fecharBusca();
     fecharTutorial();
   }
 });
@@ -3837,6 +3907,24 @@ function entradaAporte(dates, alvo) {
   return { idx: dates.findIndex(d => d >= alvo), motivo: '' };
 }
 
+// Aporte guardado no navegador. Dado estragado é ignorado.
+function aporteSalvo(texto) {
+  let a;
+  try { a = JSON.parse(texto); } catch (_) { return null; }
+  if (!a || !a.active || typeof a.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return null;
+  if (!(a.amount >= 10 && a.amount <= 1e9)) return null;
+  if (a.customPrice != null && !(a.customPrice > 0 && a.customPrice <= 1e9)) return null;
+  const soTexto = x => (typeof x === 'string' ? x : null);
+  return { active: true, date: a.date, amount: Number(a.amount), customPrice: a.customPrice == null ? null : Number(a.customPrice), asset: soTexto(a.asset), csv: soTexto(a.csv), idx: -1 };
+}
+
+// O preço pago só vale para o ativo da compra. Devolve o aviso quando a tela mostra outro.
+function outroAtivo(aporte, ativo, csv) {
+  if (!aporte.asset) return 'Seu aporte foi salvo sem o ativo. Escolha o ativo no topo da página e clique em "Focar a partir daqui".';
+  if (aporte.asset === 'CUSTOM') return ativo === 'CUSTOM' && aporte.csv === csv ? '' : `Seu aporte é do arquivo ${aporte.csv}. Abra esse arquivo na aba CSV Local para ver os números.`;
+  return aporte.asset === ativo ? '' : `Seu aporte é em ${aporte.asset}. Escolha ${aporte.asset} no topo da página para ver os números.`;
+}
+
 function limparAporte() {
   ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
     const el = document.getElementById(id);
@@ -3845,14 +3933,18 @@ function limparAporte() {
   });
 }
 
+const nomeCsv = () => (state.customAsset ? state.customAsset.nome : null);
+const dataBr = d => d.split('-').reverse().join('/');
+
 function computeAporteMetrics() {
   if (!computed || !state.myAporte || !state.myAporte.active) {
     limparAporte();
     return;
   }
   const { dates, ohlc, selic, decimals } = computed;
-  const { idx, motivo } = entradaAporte(dates, state.myAporte.date);
-  state.myAporte.idx = idx;
+  const { idx, motivo: semPreco } = entradaAporte(dates, state.myAporte.date);
+  const motivo = outroAtivo(state.myAporte, state.asset, nomeCsv()) || semPreco;
+  state.myAporte.idx = motivo ? -1 : idx;
   if (motivo) {
     limparAporte();
     document.getElementById('apNote').textContent = motivo;
@@ -3900,7 +3992,7 @@ function computeAporteMetrics() {
   set('apSaldo', fmtBRL(saldoAtual, 2), 'kpi-val ' + (lucroBrl >= 0 ? 'pos' : 'neg'));
   set('apLucro', (lucroBrl >= 0 ? '+' : '') + fmtBRL(lucroBrl, 2));
   set('apRet', fmtPct(retPct, 2), 'kpi-val ' + (retPct >= 0 ? 'pos' : 'neg'));
-  set('apPrecoRef', `Ref (${dates[idx]} ${state.myAporte.time}): ${fmtBRL(entryPrice, decimals)}`);
+  set('apPrecoRef', `${state.myAporte.customPrice ? 'preço informado' : `fechamento de ${dataBr(dates[idx])}`}: ${fmtBRL(entryPrice, decimals)}`);
   set('apCdi', fmtBRL(cdiSaldo, 2));
   set('apDiffCdi', `vs CDI: ${(diffPp >= 0 ? '+' : '') + diffPp.toFixed(2).replace('.', ',')} p.p. (${diffBrl >= 0 ? '+' : ''}${fmtBRL(diffBrl, 0)})`);
   set('apLiq', fmtBRL(saldoLiq, 2), 'kpi-val ' + (saldoLiq >= amount ? 'pos' : 'neg'));
@@ -3911,9 +4003,9 @@ function computeAporteMetrics() {
   set('apDd', `Pior queda: ${maxDdPct.toFixed(2).replace('.', ',')}%`);
 
   const note = document.getElementById('apNote');
-  note.innerHTML = `<strong>Aporte ativo em ${state.asset}:</strong> entrada em <code>${dates[idx]} ${state.myAporte.time}</code> (${fmtBRL(amount, 0)} a ${fmtBRL(entryPrice, decimals)}). O gráfico foi focado a partir desse ponto.`;
+  note.textContent = `Aporte de ${fmtBRL(amount, 2)} em ${state.asset === 'CUSTOM' ? nomeCsv() : state.asset}, em ${dataBr(dates[idx])}, a ${fmtBRL(entryPrice, decimals)}. O valor líquido desconta o IR, mas não inclui a taxa de compra e venda.`;
   const aviso = avisoPreco(entryPrice, ohlc.c[idx]);
-  if (aviso) note.innerHTML += `<br><strong>${aviso}</strong>`;
+  if (aviso) note.append(document.createElement('br'), Object.assign(document.createElement('strong'), { textContent: aviso }));
 }
 
 document.querySelectorAll('input[data-min]').forEach(campo => {
@@ -3925,21 +4017,21 @@ document.querySelectorAll('input[data-min]').forEach(campo => {
 
 document.getElementById('applyAporteBtn').addEventListener('click', () => {
   const dateVal = document.getElementById('aporteDate').value;
-  const timeVal = document.getElementById('aporteTime').value || '10:00';
   const campoValor = document.getElementById('aporteValor'), campoPreco = document.getElementById('aportePreco');
   if (!campoValor.reportValidity() || !campoPreco.reportValidity()) return;
   const amountVal = numeroBr(campoValor.value), customP = numeroBr(campoPreco.value);
   state.myAporte = {
     active: true,
     date: dateVal,
-    time: timeVal,
+    asset: state.asset,
+    csv: state.asset === 'CUSTOM' ? nomeCsv() : null,
     amount: amountVal,
     customPrice: Number.isFinite(customP) && customP > 0 ? customP : null,
     idx: 0,
   };
   try { localStorage.setItem('dinero_my_aporte', JSON.stringify(state.myAporte)); } catch (_) {}
   computeAporteMetrics();
-  // Foca o gráfico exatamente a partir da data/hora do aporte (com 3 barras de contexto antes)
+  // Foca o gráfico a partir da data do aporte (com 3 barras de contexto antes)
   state.viewStart = Math.max(0, state.myAporte.idx - 3);
   state.viewEnd = computed.dates.length;
   renderAll();
@@ -3964,17 +4056,13 @@ document.querySelectorAll('.hz-btn').forEach(btn => {
 
 window.addEventListener('load', () => {
   try {
-    const saved = localStorage.getItem('dinero_my_aporte');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.active && parsed.date) {
-        state.myAporte = parsed;
-        document.getElementById('aporteDate').value = parsed.date;
-        document.getElementById('aporteTime').value = parsed.time || '10:00';
-        document.getElementById('aporteValor').value = textoNumero(Number(parsed.amount) || 5000);
-        if (parsed.customPrice) document.getElementById('aportePreco').value = textoNumero(Number(parsed.customPrice));
-        ['aporteValor', 'aportePreco'].forEach(id => document.getElementById(id).dispatchEvent(new Event('input')));
-      }
+    const salvo = aporteSalvo(localStorage.getItem('dinero_my_aporte'));
+    if (salvo) {
+      state.myAporte = salvo;
+      document.getElementById('aporteDate').value = salvo.date;
+      document.getElementById('aporteValor').value = textoNumero(salvo.amount);
+      if (salvo.customPrice) document.getElementById('aportePreco').value = textoNumero(salvo.customPrice);
+      ['aporteValor', 'aportePreco'].forEach(id => document.getElementById(id).dispatchEvent(new Event('input')));
     }
   } catch (_) {}
   renderMarketStrip();
@@ -3995,10 +4083,14 @@ window.addEventListener('load', () => {
       opt.textContent = item.label || (item.symbol + ' · B3 (Real)');
       sel.appendChild(opt);
     });
+    if (state.myAporte && (EMBEDDED_DATA.extraAssets[state.myAporte.asset] || state.myAporte.asset === 'USDTBRL')) {
+      state.asset = sel.value = state.myAporte.asset;
+      state.viewEnd = getActiveSeries().dates.length;
+    }
   }
 
   if (EMBEDDED_DATA.customInitial) {
-    state.customAsset = EMBEDDED_DATA.customInitial;
+    state.customAsset = { ...EMBEDDED_DATA.customInitial, nome: EMBEDDED_DATA.customInitial.symbol };
     const sel = document.getElementById('assetSelect');
     const opt = document.createElement('option');
     opt.value = 'CUSTOM';
@@ -4012,7 +4104,7 @@ window.addEventListener('load', () => {
   renderProvenance();
   renderBrazilianPortfolios();
   renderB3Catalog();
-  if (window.matchMedia('(max-width: 768px)').matches) state.viewStart = Math.max(0, state.viewEnd - 90);
+  if (window.matchMedia('(max-width: 768px)').matches) state.viewStart = inicioPeriodo(getActiveSeries().dates, 90);
   recompute();
 });
 </script>

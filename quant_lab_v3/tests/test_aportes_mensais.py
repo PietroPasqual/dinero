@@ -75,10 +75,25 @@ class TestAportesMensais(unittest.TestCase):
     def test_tela_explica_os_aportes(self) -> None:
         html = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('id="rendaMensal"', html)
-        trecho = html[html.index("function mostrarRenda("):html.index("document.getElementById('rendaBtn')")]
+        trecho = html[html.index("function notaImposto("):html.index("document.getElementById('rendaBtn')")]
         for frase in ("Você guarda", "cada depósito", "prazo mínimo de 6 meses",
                       "A isenção vale só para o primeiro depósito", "a mesma taxa em todos os depósitos"):
             self.assertIn(frase, trecho)
+
+    def test_textos_de_prazo_curto_e_de_2027(self) -> None:
+        def notas(meses: int, mensal: str, nova: str = "false") -> str:
+            return _rodar_js(["notaImposto"], f"return notaImposto({{ meses: {meses}, lciNova: {nova} }}, {mensal}, {0.225 if meses < 6 else 0.175}, v => v.toFixed(1).replace('.', ','));")
+
+        for mensal in ("true", "false"):
+            self.assertIn("não há LCI ou LCA nova", notas(3, mensal))
+            self.assertNotIn("não há LCI ou LCA nova", notas(6, mensal))
+        self.assertIn("todos os depósitos pagam 22,5%", notas(3, "true"))
+        self.assertIn("os últimos, 22,5%", notas(24, "true"))
+        self.assertNotIn("A isenção vale só", notas(24, "true", "true"))
+        opcao = "return [opcaoLciAntiga('2026-12-31'), opcaoLciAntiga('2027-01-01')];"
+        antes, depois = _rodar_js(["opcaoLciAntiga"], opcao)
+        self.assertEqual(antes, "Até 31/12/2026 (sem imposto)")
+        self.assertIn("Já tenho", depois)
 
 
 if __name__ == "__main__":
