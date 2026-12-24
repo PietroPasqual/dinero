@@ -30,6 +30,14 @@ class TestMeuAporte(unittest.TestCase):
             self.assertEqual(r["idx"], -1)
             self.assertIn("de 25/12/2024 a 30/12/2024", r["motivo"])
 
+    def test_compra_depois_do_ultimo_preco_explica_quando_calcula(self) -> None:
+        self.assertIn("quando o painel tiver o preço desse dia", _entrada("2024-12-31")["motivo"])
+        self.assertNotIn("quando o painel tiver", _entrada("2019-03-01")["motivo"])
+
+    def test_traco_sem_calculo_fica_sem_cor(self) -> None:
+        corpo = re.search(r"(?ms)^function limparAporte\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
+        self.assertIn("classList.remove('pos', 'neg')", corpo)
+
     def test_sem_data_ou_csv_sem_datas(self) -> None:
         self.assertEqual(_entrada("")["idx"], -1)
         self.assertIn("Escolha a data", _entrada("")["motivo"])

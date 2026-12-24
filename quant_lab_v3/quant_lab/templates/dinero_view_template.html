@@ -3709,14 +3709,16 @@ function entradaAporte(dates, alvo) {
   const primeira = dates[0].slice(0, 10), ultima = dates[dates.length - 1].slice(0, 10);
   if (alvo < primeira || alvo > ultima) {
     const br = d => d.split('-').reverse().join('/');
-    return { idx: -1, motivo: `Sem cálculo: o painel só tem preços deste ativo de ${br(primeira)} a ${br(ultima)}.` };
+    return { idx: -1, motivo: `Sem cálculo: o painel só tem preços deste ativo de ${br(primeira)} a ${br(ultima)}.${alvo > ultima ? ' O cálculo aparece quando o painel tiver o preço desse dia.' : ''}` };
   }
   return { idx: dates.findIndex(d => d >= alvo), motivo: '' };
 }
 
 function limparAporte() {
   ['apSaldo', 'apLucro', 'apRet', 'apPrecoRef', 'apCdi', 'apDiffCdi', 'apPeak', 'apDd', 'apLiq', 'apLiqIr', 'apCdiLiq', 'apDiffLiq'].forEach(id => {
-    document.getElementById(id).textContent = '—';
+    const el = document.getElementById(id);
+    el.textContent = '—';
+    el.classList.remove('pos', 'neg');
   });
 }
 
