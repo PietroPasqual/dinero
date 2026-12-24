@@ -268,6 +268,21 @@ def _worker_wf_batch(args: tuple) -> list[float]:
     )
 
 
+def _mistura_parada(
+    close: np.ndarray, peso: float, config: BacktestConfig, cash_rate_per_bar: np.ndarray | None
+) -> tuple[float, float]:
+    """Retorno e pior queda (%) de manter `peso` no ativo e o resto no caixa, sem alavancagem.
+
+    Conta própria porque, sem caixa remunerado, o motor aproxima posições fracionadas pelo log e rende a menos.
+    """
+    caixa = np.expm1(resolve_cash_log_returns(len(close) - 1, config, cash_rate_per_bar))
+    log_ret = np.log1p(peso * (close[1:] / close[:-1] - 1.0) + (1.0 - peso) * caixa)
+    log_ret[0] -= peso * (config.fee_rate + config.slippage_rate)
+    curva = np.exp(np.concatenate(([0.0], np.cumsum(log_ret))))
+    queda = float(np.min(curva / np.maximum.accumulate(curva) - 1.0))
+    return round((float(curva[-1]) - 1.0) * 100.0, 2), round(queda * 100.0, 2)
+
+
 def vantagem_minima_detectavel(anos: float, alfa: float, chance: float = 0.80) -> float | None:
     """Menor Sharpe anual acima do CDI que um teste de `anos` acharia com 80% de chance.
 
@@ -445,11 +460,8 @@ def run_four_gates(
         vence_cdi = wf_metrics.total_return_pct > cdi_oos_pct
         vence_bh = wf_metrics.total_return_pct > wf_metrics.buy_and_hold_return_pct
         peso = float(np.mean(oos_positions[oos_start:-1]))
-        mix = run_backtest_from_positions(
-            ohlc["close"][oos_start:], np.full(n - oos_start, peso), config,
-            high=ohlc["high"][oos_start:], low=ohlc["low"][oos_start:], cash_rate_per_bar=oos_cash,
-        )
-        mix_pct, mix_ret, mix_dd = round(peso * 100.0, 1), mix.total_return_pct, mix.max_drawdown_pct
+        mix_pct = round(peso * 100.0, 1)
+        mix_ret, mix_dd = _mistura_parada(ohlc["close"][oos_start:], peso, config, oos_cash)
         vence_mix = wf_metrics.total_return_pct > mix_ret
     gate3_passed = wf_pf >= G3_MIN_PF and hurdle_ok and vence_cdi and vence_bh and vence_mix and gate3_enough_trades
 

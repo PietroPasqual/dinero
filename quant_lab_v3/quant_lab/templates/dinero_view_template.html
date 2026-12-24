@@ -2137,7 +2137,9 @@ function fraseParada(regra, parada, expPct, cdiPct) {
   if (expPct < 0.05) return 'A estratégia ficou só no caixa neste período.';
   const lado = d => Math.abs(d) < 0.1 ? 0 : Math.sign(d);
   const ret = lado(regra.retPct - parada.retPct), queda = lado(parada.maxDd - regra.maxDd);
-  const inicio = `Parada, com ${expPct.toFixed(0)}% investidos: ${fmtPct(parada.retPct, 1)} e pior queda de ${fmtPct(parada.maxDd, 1)}. Estratégia: ${fmtPct(regra.retPct, 1)} e ${fmtPct(regra.maxDd, 1)}. `;
+  const investido = expPct < 1 ? 'menos de 1% investido' : `${expPct.toFixed(0)}% investidos`;
+  const q1 = x => Math.abs(x) < 0.05 ? '0%' : fmtPct(x, 1);
+  const inicio = `Parada, com ${investido}: ${fmtPct(parada.retPct, 1)} e pior queda de ${q1(parada.maxDd)}. Estratégia: ${fmtPct(regra.retPct, 1)} e ${q1(regra.maxDd)}. `;
   const fim = regra.retPct < cdiPct ? ' Ela rendeu menos que o CDI.' : '';
   if (ret > 0 && queda < 0) return inicio + 'A estratégia venceu a carteira parada nos dois.' + fim;
   if (ret < 0 && queda > 0) return inicio + 'A estratégia perdeu para a carteira parada nos dois.' + fim;
@@ -3575,7 +3577,7 @@ document.getElementById('searchBtn').addEventListener('click', openCmdModal);
 document.getElementById('closeCmdBtn').addEventListener('click', () => document.getElementById('cmdModal').classList.remove('open'));
 document.getElementById('cmdInput').addEventListener('input', (e) => renderCmdList(e.target.value));
 window.addEventListener('keydown', (e) => {
-  if (infoDialog.open || perfilDialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openCmdModal();

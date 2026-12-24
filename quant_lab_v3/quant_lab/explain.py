@@ -205,7 +205,7 @@ def explain_gates(report: dict, bonferroni_alpha: float | None = None, tests_on_
             partes3.append("Rendeu menos que só segurar o ativo, com mais trabalho e custo.")
     mix = report.get("gate3_mix_return_pct")
     if mix is not None:
-        partes3.append(f"Uma carteira parada, sempre com {_num(float(report['gate3_mix_exposure_pct']), 0)}% investidos, "
+        partes3.append(f"Uma carteira parada, sempre com {_num(float(report['gate3_mix_exposure_pct']))}% investidos, "
                        f"rendeu {_pct(float(mix))}, com pior queda de {_num(abs(float(report['gate3_mix_max_dd_pct'])))}%.")
         if ret <= float(mix):
             partes3.append("A regra não rendeu mais que ela: escolher a hora de entrar e sair não ajudou.")

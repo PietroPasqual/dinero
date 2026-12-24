@@ -46,7 +46,9 @@ def _selic_por_data(datas: list[str], base: pd.DataFrame) -> list[float]:
 def selic_oficial_das_barras(df: pd.DataFrame) -> np.ndarray:
     """Selic oficial do Banco Central acumulada entre uma barra e a seguinte (uma vez por dia nas barras menores)."""
     datas = [str(t)[:10] for t in df["timestamp"]]
-    inicio, fim = (pd.Timestamp(d).strftime("%d/%m/%Y") for d in (datas[0], datas[-1]))
+    # Pede dias a mais no começo: só com fim de semana ou feriado, o Banco Central não devolve nada.
+    inicio = (pd.Timestamp(datas[0]) - pd.Timedelta(days=10)).strftime("%d/%m/%Y")
+    fim = pd.Timestamp(datas[-1]).strftime("%d/%m/%Y")
     for tentativa in range(3):
         try:
             serie = fetch_bcb_series_sgs(11, inicio, fim)

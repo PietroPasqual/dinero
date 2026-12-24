@@ -524,10 +524,10 @@ def _executar(args: argparse.Namespace) -> None:
         else:
             df = fetch_binance_klines(symbol=symbol, interval=args.interval, days=args.days, market=api_market)
             source_label = symbol if not is_spot else f"{symbol}-SPOT"
-            if args.market in ("brasil_cdi", "spot_brl") and args.command in ("gates", "batch", "backtest"):
+            if args.market in ("brasil_cdi", "spot_brl") and args.command in ("gates", "batch"):
                 cdi_oficial = selic_oficial_das_barras(df)
-                if args.command == "backtest" and args.market == "brasil_cdi" and args.cdi_anual is None:
-                    selic_real = cdi_oficial
+            elif args.market == "brasil_cdi" and args.command == "backtest" and args.cdi_anual is None:
+                selic_real = selic_oficial_das_barras(df)
 
     if args.market == "b3_avista" and selic_real is not None and args.cdi_anual is not None:
         raise ValueError("em b3_avista com dados reais vale a Selic oficial de cada dia; tire --cdi-anual.")
@@ -645,7 +645,7 @@ def _executar(args: argparse.Namespace) -> None:
             "de": str(df["timestamp"].iloc[0])[:10],
             "ate": str(df["timestamp"].iloc[-1])[:10],
             "dados_sha256": _impressao_digital(df, selic_real if selic_real is not None else cdi_oficial),
-            "cdi": " com ".join(filter(None, [
+            "cdi": None if cfg.currency != "BRL" else " com ".join(filter(None, [
                 "Selic diária BCB (série 11)" if selic_real is not None or cdi_oficial is not None else "",
                 f"piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a." if selic_real is None or cdi_oficial is not None else "",
             ])),

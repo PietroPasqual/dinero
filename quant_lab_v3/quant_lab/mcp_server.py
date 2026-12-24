@@ -24,7 +24,7 @@ except ImportError as exc:  # pragma: no cover
         "rode pip install \"mcp>=1.2.0,<2\" no mesmo Python usado pelo 'claude mcp add'."
     ) from exc
 
-import numpy as np
+import pandas as pd
 
 from quant_lab.brasil import validar_estrategias_brasil
 from quant_lab.brl_ledger import BrlLedger
@@ -47,18 +47,18 @@ MIN_WF_PERMS_REAL = 150   # Gate 4 em dados reais nunca roda com menos que isto
 
 def _load_ohlc(
     symbol: str, interval: str, days: int, demo: bool, market: str = "spot_brl"
-) -> tuple[str, dict, np.ndarray | None]:
-    """Rótulo, candles e, nos mercados em reais, a Selic oficial de cada barra."""
+) -> tuple[str, dict, pd.DataFrame]:
+    """Rótulo, candles para o motor e a tabela original, com as datas."""
     if demo:
         df = generate_demo_data(n_bars=1600, interval=interval)
-        return f"DEMO({symbol})", df_to_ohlc(df), None
+        return f"DEMO({symbol})", df_to_ohlc(df), df
     if market not in ("brasil_cdi", "spot_brl", "spot", "futures"):
         raise ValueError("market deve ser 'brasil_cdi', 'spot_brl', 'spot' ou 'futures'.")
     exigir_mercado_em_reais(symbol, market)
     api_market = "spot" if market in ("brasil_cdi", "spot", "spot_brl") else "futures"
     df = fetch_binance_klines(symbol=symbol, interval=interval, days=days, market=api_market)  # type: ignore[arg-type]
     label = symbol.upper() if api_market == "futures" else f"{symbol.upper()}-SPOT"
-    return label, df_to_ohlc(df), selic_oficial_das_barras(df) if market in ("brasil_cdi", "spot_brl") else None
+    return label, df_to_ohlc(df), df
 
 
 # ── Pesquisa Quantitativa (Motor Determinístico + 4 Gates) ────────────────────
@@ -102,13 +102,14 @@ def run_backtest(
 ) -> str:
     """Roda um backtest determinístico com taxas, slippage, funding (0 no Spot) e benchmark Buy & Hold."""
     spec = get_strategy(strategy, market=market)
-    label, ohlc, selic = _load_ohlc(symbol, interval, days, demo, market)
+    label, ohlc, df = _load_ohlc(symbol, interval, days, demo, market)
+    selic = selic_oficial_das_barras(df) if market == "brasil_cdi" and not demo else None
     pos = spec.signal_fn(ohlc, **spec.default_params)
     cfg = BacktestConfig.for_market(
         market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
     )
     metrics = run_backtest_from_positions(ohlc["close"], pos, cfg, high=ohlc["high"], low=ohlc["low"],
-                                          cash_rate_per_bar=selic if market == "brasil_cdi" else None)
+                                          cash_rate_per_bar=selic)
     return json.dumps(
         {
             "explicacao_simples": explain_backtest(metrics.to_dict(), initial_capital=initial_capital),
@@ -171,7 +172,8 @@ def run_validation_gates(
 ) -> str:
     """Executa os 4 Gates (OHLC), grava no journal anti-p-hacking e atualiza o dashboard HTML."""
     spec = get_strategy(strategy, market=market)
-    label, ohlc, selic = _load_ohlc(symbol, interval, days, demo, market)
+    label, ohlc, df = _load_ohlc(symbol, interval, days, demo, market)
+    selic = selic_oficial_das_barras(df) if market in ("brasil_cdi", "spot_brl") and not demo else None
     cfg = BacktestConfig.for_market(
         market=market, leverage=leverage, interval=interval, initial_capital=initial_capital
     )
@@ -182,7 +184,8 @@ def run_validation_gates(
                             cdi_oficial_per_bar=selic)
     entry = log_experiment(label, interval, report, contexto={
         "market": market,
-        "cdi": f"{'Selic diária BCB (série 11) com ' if selic is not None else ''}piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a.",
+        "cdi": None if cfg.currency != "BRL" else
+        f"{'Selic diária BCB (série 11) com ' if selic is not None else ''}piso de {CDI_ANUAL_PADRAO_PCT:.2f}% a.a.",
         "caixa_pct_aa": cfg.cash_yield_annual_pct,
     })
     dash_path = build_dashboard()

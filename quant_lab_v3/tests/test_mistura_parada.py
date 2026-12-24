@@ -58,6 +58,19 @@ class TestMisturaNoGate3(unittest.TestCase):
         texto = explain_gates(rep.to_dict(compact=True))["gates"][2]["explicacao"]
         self.assertIn("carteira parada", texto)
 
+    def test_sem_caixa_remunerado_a_mistura_usa_retorno_simples(self) -> None:
+        rng = np.random.default_rng(7)
+        c = 100 * np.cumprod(1 + rng.normal(0.0005, 0.04, 500))
+        ohlc = {"open": c, "high": c, "low": c, "close": c}
+        spec = StrategySpec("teste_parada", "teste", "", lambda o, x: np.full(len(o["close"]), 0.5), {"x": 1}, [{"x": 1}])
+        cfg = BacktestConfig.for_market("spot_brl", interval="1d")
+        rep = run_four_gates(ohlc, spec, cfg, is_perms=3, wf_perms=3, workers=1)
+        oos = c[300:]
+        eq = np.cumprod(1 + 0.5 * (oos[1:] / oos[:-1] - 1)) * (1 - 0.5 * (cfg.fee_rate + cfg.slippage_rate))
+        eq = np.concatenate(([1.0], eq))
+        self.assertAlmostEqual(rep.gate3_mix_return_pct, (eq[-1] - 1) * 100, delta=0.01)
+        self.assertAlmostEqual(rep.gate3_mix_max_dd_pct, (eq / np.maximum.accumulate(eq) - 1).min() * 100, delta=0.01)
+
     def test_fora_do_real_nao_ha_mistura(self) -> None:
         self.assertIsNone(_rodar(0.01, 0.0001, "spot").gate3_mix_return_pct)
 
@@ -76,7 +89,7 @@ class TestCdiOficial(unittest.TestCase):
         rep = _rodar_metade_parada(cash_rate_per_bar=baixo, cdi_oficial_per_bar=baixo)
         self.assertEqual(rep.gate3_cdi_return_pct, _rodar_metade_parada().gate3_cdi_return_pct)
 
-    def _cli(self, comando: str) -> dict:
+    def _cli(self, comando: str, *extra: str, mercado: str = "brasil_cdi", bcb=None) -> dict:
         """Roda cli.py em brasil_cdi com preços e Selic de mentira e devolve o que chega ao motor."""
         import cli
         visto: dict = {}
@@ -87,11 +100,11 @@ class TestCdiOficial(unittest.TestCase):
 
         df = generate_demo_data(n_bars=300, interval="1d", seed=5)
         datas = pd.to_datetime(df["timestamp"], utc=True).dt.strftime("%Y-%m-%d")
-        argv = ["cli.py", comando, "--market", "brasil_cdi", "--symbol", "BTCBRL", "--strategy", "vol_target_cdi_br",
-                "--interval", "1d"]
+        argv = ["cli.py", comando, "--market", mercado, "--symbol", "BTCBRL", "--strategy", "vol_target_cdi_br",
+                "--interval", "1d", *extra]
         motor = "run_four_gates" if comando == "gates" else "run_backtest_from_positions"
         with patch.object(sys, "argv", argv), patch.object(cli, "fetch_binance_klines", return_value=df), \
-                patch.object(view_export, "fetch_bcb_series_sgs", return_value=pd.DataFrame({"data": datas, "valor": 0.03})), \
+                patch.object(view_export, "fetch_bcb_series_sgs", side_effect=bcb or (lambda *a: pd.DataFrame({"data": datas, "valor": 0.03}))), \
                 patch("builtins.print"), patch.object(cli, motor, side_effect=parar), \
                 self.assertRaisesRegex(SystemExit, "parada do teste"):
             cli.main()
@@ -105,6 +118,18 @@ class TestCdiOficial(unittest.TestCase):
 
     def test_no_backtest_simples_o_caixa_rende_a_selic_oficial(self) -> None:
         self.assertAlmostEqual(float(self._cli("backtest")["cash_rate_per_bar"][5]), 0.0003)
+
+    def test_backtest_que_nao_usa_a_selic_funciona_com_o_banco_central_fora_do_ar(self) -> None:
+        fora = OSError("HTTP 403")
+        self.assertIsNone(self._cli("backtest", mercado="spot_brl", bcb=fora)["cash_rate_per_bar"])
+        self.assertIsNone(self._cli("backtest", "--cdi-anual", "10", bcb=fora)["cash_rate_per_bar"])
+
+    def test_pede_dias_antes_para_nao_cair_so_em_fim_de_semana(self) -> None:
+        df = pd.DataFrame({"timestamp": ["2026-12-19", "2026-12-20"]})  # sábado e domingo
+        bcb = pd.DataFrame({"data": ["2026-12-17", "2026-12-18"], "valor": [0.05, 0.05]})
+        with patch.object(view_export, "fetch_bcb_series_sgs", return_value=bcb) as pedido:
+            view_export.selic_oficial_das_barras(df)
+        self.assertEqual(pedido.call_args.args, (11, "09/12/2026", "20/12/2026"))
 
     def test_velas_de_4h_somam_a_selic_uma_vez_por_dia(self) -> None:
         df = pd.DataFrame({"timestamp": pd.date_range("2026-12-01", periods=12, freq="4h", tz="UTC")})
@@ -151,19 +176,26 @@ class TestMisturaNoPainel(unittest.TestCase):
         self.assertAlmostEqual(r["retPct"], m.total_return_pct, delta=0.02)
         self.assertAlmostEqual(r["maxDd"], m.max_drawdown_pct, delta=0.02)
 
+    def test_atalho_da_busca_respeita_qualquer_janela_aberta(self) -> None:
+        html = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("if (document.querySelector('dialog[open]')) return;", html)
+
     def test_frase_compara_retorno_e_queda(self) -> None:
         r = _rodar_js(["fraseParada", "fmtPct"], """return [
             fraseParada({ retPct: 10, maxDd: -12 }, { retPct: 15, maxDd: -8 }, 30, 5),
             fraseParada({ retPct: 20, maxDd: -5 }, { retPct: 15, maxDd: -8 }, 30, 5),
             fraseParada({ retPct: 20, maxDd: -9 }, { retPct: 15, maxDd: -8 }, 30, 5),
             fraseParada({ retPct: 14, maxDd: 0 }, { retPct: 14, maxDd: 0 }, 0, 14),
-            fraseParada({ retPct: 20, maxDd: -5 }, { retPct: 15, maxDd: -8 }, 30, 25)]""")
+            fraseParada({ retPct: 20, maxDd: -5 }, { retPct: 15, maxDd: -8 }, 30, 25),
+            fraseParada({ retPct: 1, maxDd: -1 }, { retPct: 1, maxDd: -0.01 }, 0.3, 0)]""")
         self.assertIn("perdeu para a carteira parada nos dois", r[0])
         self.assertIn("venceu a carteira parada nos dois", r[1])
         self.assertIn("rendeu mais, mas caiu mais", r[2])
         self.assertIn("ficou só no caixa", r[3])
         self.assertNotIn("CDI", r[1])
         self.assertIn("rendeu menos que o CDI", r[4])  # vencer a parada não basta
+        self.assertIn("menos de 1% investido", r[5])
+        self.assertIn("pior queda de 0%", r[5])
 
 
 if __name__ == "__main__":
