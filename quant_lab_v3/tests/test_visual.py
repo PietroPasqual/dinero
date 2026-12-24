@@ -131,7 +131,10 @@ class TestEntendimento(unittest.TestCase):
 
     def test_nota_dos_testes_fala_da_rodada_e_nao_de_hoje(self) -> None:
         nota = _rodar_js(["notaTentativas"], "return notaTentativas({tests_on_symbol: 1, bonferroni_alpha: 0.05});")
-        self.assertIn("Este foi o teste nº 1 neste ativo", nota)
+        self.assertIn("Nesta rodada, a conta era de 1 teste neste ativo.", nota)
+        varios = _rodar_js(["notaTentativas"], "return notaTentativas({tests_on_symbol: 16, bonferroni_alpha: 0.003125});")
+        self.assertIn("Nesta rodada, a conta era de 16 testes neste ativo.", varios)
+        self.assertNotIn("teste nº", nota + varios)
         self.assertIn("exigia p menor que 0,05000", nota)
         self.assertNotIn("hoje", nota)
         self.assertIn("conta também os testes planejados no mesmo lote", nota)

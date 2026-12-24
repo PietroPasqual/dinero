@@ -1652,7 +1652,8 @@ function testesGates(g) {
 }
 function notaTentativas(g) {
   const regua = (g.bonferroni_alpha != null ? g.bonferroni_alpha : 0.05).toFixed(5).replace('.', ',');
-  return `Este foi o teste nº ${g.tests_on_symbol || 1} neste ativo. Quanto mais tentativas, mais fácil uma passar por sorte, então a régua aperta. Nesta rodada, o teste 4 exigia p menor que ${regua} (Bonferroni, que conta também os testes planejados no mesmo lote).`;
+  const n = g.tests_on_symbol || 1;
+  return `Nesta rodada, a conta era de ${n} ${n === 1 ? 'teste' : 'testes'} neste ativo. Quanto mais tentativas, mais fácil uma passar por sorte, então a régua aperta: o teste 4 exigia p menor que ${regua} (Bonferroni, que conta também os testes planejados no mesmo lote).`;
 }
 
 function renderGatesPanel() {
