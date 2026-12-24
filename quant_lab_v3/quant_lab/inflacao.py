@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import re
 import urllib.request
+from datetime import date
 from pathlib import Path
 
+from .brasil import fetch_bcb_series_sgs
 from .expectativas import tentar
 
 ARQUIVO = Path(__file__).resolve().parent.parent / "validacao" / "ipca.json"
 _API = "https://servicodados.ibge.gov.br/api/v3/agregados/1737/periodos/all/variaveis/2266?localidades=N1[all]"
+_SIDRA = "https://apisidra.ibge.gov.br/values/t/1737/n1/all/v/2266/p/all?formato=json"  # mesma tabela, outro endereço do IBGE
+VARIACAO_BCB = 433  # variação mensal do IPCA, com duas casas
 DESDE = "2000-07"
 
 
@@ -30,28 +34,67 @@ def ler_ibge(resposta: list[dict]) -> dict:
         if not re.fullmatch(r"\d+(\.\d+)?", str(valor)):
             raise ValueError(f"IPCA sem número em {chave}.")
         indice[chave] = round(float(valor), 2)
-    meses = list(indice)
-    if not meses or meses[0] != DESDE:
+    if next(iter(indice), None) != DESDE:
         raise ValueError("O IBGE não trouxe a série do IPCA desde 2000.")
+    return _conferir(indice)
+
+
+def _conferir(indice: dict[str, float]) -> dict:
+    meses = list(indice)
     for a, b in zip(meses, meses[1:]):
         if b != _seguinte(a) or not 0.95 < indice[b] / indice[a] < 1.05:
             raise ValueError(f"IPCA com buraco ou salto entre {a} e {b}.")
     return {"ate": meses[-1], "indice": indice}
 
 
-def _baixar() -> list[dict]:
-    with urllib.request.urlopen(_API, timeout=30) as resp:
+def _baixar(url: str) -> list[dict]:
+    with urllib.request.urlopen(url, timeout=30) as resp:
         return json.loads(resp.read())
 
 
+def ler_sidra(linhas: list[dict]) -> dict:
+    """A primeira linha do SIDRA é o cabeçalho; as outras trazem o mês em D3C e o índice em V."""
+    return ler_ibge([{"resultados": [{"series": [{"serie": {x["D3C"]: x["V"] for x in linhas[1:]}}]}]}])
+
+
 def baixar_ipca() -> dict:
-    return ler_ibge(tentar(_baixar))
+    """Só do IBGE: `medir_ipca.py` confere esta série com o Banco Central."""
+    try:
+        return ler_ibge(tentar(_baixar, _API))
+    except Exception:  # a API às vezes responde 403 ao GitHub
+        return ler_sidra(tentar(_baixar, _SIDRA))
+
+
+def continuar_pelo_bcb(atual: dict, variacoes: dict[str, float]) -> dict:
+    """Aplica a variação mensal do Banco Central depois do último mês do IBGE. O último mês serve de conferência."""
+    indice, ate = dict(atual["indice"]), atual["ate"]
+    anterior = list(indice)[-2]
+    if ate not in variacoes or abs((indice[ate] / indice[anterior] - 1) * 100 - variacoes[ate]) > 0.011:
+        raise ValueError(f"O Banco Central não confirma o IPCA de {ate}.")
+    ultimo = ate
+    for mes in sorted(m for m in variacoes if m > ate):
+        indice[mes] = round(indice[ultimo] * (1 + variacoes[mes] / 100), 2)
+        ultimo = mes
+    return _conferir(indice)
+
+
+def buscar_ipca(atual: dict) -> tuple[dict, str]:
+    """A série e de onde veio. Sem o IBGE, continua a série `atual` pela variação do Banco Central."""
+    try:
+        return baixar_ipca(), "IBGE"
+    except Exception:
+        serie = tentar(fetch_bcb_series_sgs, VARIACAO_BCB, f"01/{atual['ate'][5:]}/{atual['ate'][:4]}", date.today().strftime("%d/%m/%Y"))
+        variacoes = {str(d)[:7]: float(v) for d, v in zip(serie["data"], serie["valor"])}
+        return continuar_pelo_bcb(atual, variacoes), "Banco Central"
 
 
 def mais_novo(salvo: dict, publicado: dict | None, baixado: dict | None) -> dict:
-    """A série que vai mais longe. O IPCA não é revisado: se o passado mudou, a série nova é recusada."""
+    """A série que vai mais longe. O IPCA não é revisado: se o passado mudou, a série nova é recusada.
+
+    A folga de 0,001% é o arredondamento dos meses que vieram do Banco Central.
+    """
     atual = salvo
     for nova in (publicado, baixado):
-        if nova and nova["ate"] > atual["ate"] and all(nova["indice"].get(m) == v for m, v in atual["indice"].items()):
+        if nova and nova["ate"] > atual["ate"] and all(abs(nova["indice"].get(m, 0) - v) <= v * 1e-5 for m, v in atual["indice"].items()):
             atual = nova
     return atual
