@@ -140,6 +140,7 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .regua-valor strong { font-size: var(--t3); }
 .regua-valor span { margin-left: var(--e2); }
 .regua-nota { font-size: var(--t1); color: var(--muted); }
+.regua-aviso { font-size: var(--t2); font-weight: 600; color: var(--aviso); }
 .resposta-pe { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e3); }
 .verdict-status { padding: var(--e2) var(--e3); border-radius: var(--raio-controle); font-weight: 600; }
 .verdict-status.good { color: var(--bull); background: var(--ok-bg); }
@@ -157,6 +158,11 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .pane-actions { gap: var(--e2); }
 .chart-control-group { display: flex; gap: var(--e1); }
 .chart-controls.camadas { align-items: center; gap: var(--e2); color: var(--muted); font-size: var(--t1); }
+.mais-camadas > summary { display: flex; align-items: center; min-height: 34px; padding: 0 var(--e2); color: var(--accent); cursor: pointer; }
+.mais-camadas > summary::before { content: "+"; width: 1em; font-weight: 600; }
+.mais-camadas[open] > summary::before { content: "−"; }
+.mais-camadas[open] { flex-basis: 100%; }
+.mais-camadas > div { display: flex; flex-wrap: wrap; gap: var(--e2); padding-top: var(--e1); }
 .pill { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: var(--t1); color: var(--muted); background: transparent; }
 .pill.active { color: var(--text); background: var(--sel-bg); border-color: var(--accent); }
 .legend-dot { display: inline-block; flex: none; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; }
@@ -233,6 +239,7 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .gate-fail { color: var(--bear); background: var(--bad-bg); }
 .b3-badge { color: var(--accent); background: var(--sel-bg); }
 
+.origem summary { display: inline-block; padding: var(--e1) 0; color: var(--accent); cursor: pointer; }
 .param-fold { margin-top: var(--e4); padding: 0 var(--e3); background: var(--panel-2); border-radius: var(--raio-controle); }
 .param-fold summary { min-height: 44px; padding: var(--e3) 0; font-weight: 600; cursor: pointer; }
 .param-fold .btn { width: 100%; margin-bottom: var(--e3); background: var(--panel); }
@@ -309,6 +316,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
 .cmd-tag { font-size: var(--t1); color: var(--muted); }
 
 #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--e3); background: var(--bg); transition: opacity 200ms, visibility 200ms; }
+#splash:not(.done) ~ * { visibility: hidden; }
 #splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
 #splash img { width: 84px; height: 84px; }
 #splash span { font-size: var(--t4); font-weight: 600; }
@@ -349,9 +357,8 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
   .chart-controls { gap: var(--e2); }
   .chart-control-group { width: 100%; }
   .chart-control-group > .btn { flex: 1; min-width: 0; min-height: 44px; padding: 0 var(--e1); }
-  .chart-controls.camadas { flex-wrap: nowrap; overflow-x: auto; }
   .chart-controls.camadas > span { display: none; }
-  .pill, .mini-btn { min-height: 44px; }
+  .pill, .mini-btn, .mais-camadas > summary { min-height: 44px; }
   .pill { flex: none; }
   .pane-main canvas { height: clamp(290px, 46vh, 380px); }
   .tab-panel { padding: var(--e4) var(--e3); }
@@ -450,10 +457,15 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <button class="pill active" data-ov="signals" type="button"><span class="legend-dot" style="background:var(--serie)"></span>Compras, vendas e tempo investido</button>
           <button class="pill active" data-ov="ema20" type="button"><span class="legend-dot" style="background:var(--sky)"></span>Média de 20 dias</button>
           <button class="pill active" data-ov="ema100" type="button"><span class="legend-dot" style="background:var(--purple)"></span>Média de 100 dias</button>
-          <button class="pill" data-ov="bb" type="button"><span class="legend-dot" style="background:var(--muted)"></span>Faixa de Bollinger</button>
-          <button class="pill" data-ov="donchian" type="button"><span class="legend-dot" style="background:var(--amber)"></span>Canal de 20 dias (Donchian)</button>
-          <button class="pill" data-ov="riskwall" aria-controls="riskLevels" type="button">Níveis de risco</button>
-          <button class="pill" data-ov="volcone" aria-controls="projectionPanel" type="button">Projeção</button>
+          <details class="mais-camadas">
+            <summary>Mais opções do gráfico</summary>
+            <div>
+              <button class="pill" data-ov="bb" type="button"><span class="legend-dot" style="background:var(--muted)"></span>Faixa de Bollinger</button>
+              <button class="pill" data-ov="donchian" type="button"><span class="legend-dot" style="background:var(--amber)"></span>Canal de 20 dias (Donchian)</button>
+              <button class="pill" data-ov="riskwall" aria-controls="riskLevels" type="button">Níveis de risco</button>
+              <button class="pill" data-ov="volcone" aria-controls="projectionPanel" type="button">Projeção</button>
+            </div>
+          </details>
         </div>
         <div class="hud" id="hudBar">
           <div class="hud-item"><span>Dia</span><strong id="hudDate">—</strong></div>
@@ -503,7 +515,8 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <span><span class="legend-dot" style="background:var(--amber)"></span>Só comprar e segurar</span>
           <span>Valores antes do imposto</span>
         </div>
-        <canvas id="eqCanvas" role="img" aria-label="Evolução do dinheiro: estratégia, CDI e só segurar o ativo"></canvas>
+        <p id="eqFrase" class="chart-meta"></p>
+        <canvas id="eqCanvas" role="img" aria-label="Evolução do dinheiro: estratégia, CDI e só segurar o ativo" aria-describedby="eqFrase"></canvas>
       </section>
 
       <section class="pane-wrap pane-alloc">
@@ -515,7 +528,8 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <button id="modeAllocBtn" class="mini-btn active" type="button" aria-pressed="true">Dinheiro investido</button>
           <button id="modeDdBtn" class="mini-btn" type="button" aria-pressed="false">Quedas</button>
         </div>
-        <canvas id="allocCanvas" role="img" aria-labelledby="allocTitle"></canvas>
+        <p id="allocFrase" class="chart-meta"></p>
+        <canvas id="allocCanvas" role="img" aria-labelledby="allocTitle" aria-describedby="allocFrase"></canvas>
       </section>
 
       <section class="comparar">
@@ -1635,6 +1649,22 @@ function recompute() {
 function fmtBRL(v, dec = 2) {
   return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
+// Uma frase com a conclusão de cada gráfico.
+function fraseDinheiro({ retPct, cdiPct, retLiq, cdiLiq }, capital) {
+  const dif = capital * (retPct - cdiPct) / 100, liq = capital * (retLiq - cdiLiq) / 100;
+  const lado = v => (Math.abs(v) < 0.5 ? 0 : Math.sign(v));
+  const texto = lado(dif) ? `ficou ${fmtBRL(Math.abs(dif), 0)} ${dif > 0 ? 'acima' : 'abaixo'} do CDI` : 'empatou com o CDI';
+  const virada = lado(liq) && lado(liq) !== lado(dif) ? ` Depois do imposto, ficou ${liq > 0 ? 'acima' : 'abaixo'}.` : '';
+  return `No fim do período completo, a estratégia ${texto}, antes do imposto.${virada}`;
+}
+function fraseInvestido(pos, media) {
+  const dias = pos.filter(p => p > 0).length;
+  if (!dias) return 'No período completo, não investiu no ativo em nenhum momento.';
+  return `No período completo, teve dinheiro no ativo em ${Math.round(dias / pos.length * 100)}% do tempo. Em média, ${media.toFixed(1).replace('.', ',')}% do total.`;
+}
+function avisoPassado(estrategia, cdi) {
+  return estrategia - cdi < 0.05 ? '' : 'Cuidado: isso já passou. Em estudos com fundos, quem rendeu mais no passado em geral não repetiu.';
+}
 function dataBr(d) {
   return d.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
 }
@@ -1723,6 +1753,7 @@ function renderResposta() {
       <span class="regua-trilho"><span class="regua-barra" style="width:${larguras[chave].toFixed(2)}%;background:var(--${tom})"></span><span class="regua-marco" style="left:calc(${larguras.cdi.toFixed(2)}% - 2px)"></span></span>
       <span class="regua-valor"><strong>${fmtBRL(state.capital * (1 + pct[chave] / 100), 0)}</strong><span class="${pct[chave] >= 0 ? 'pos' : 'neg'}">${fmtPct(pct[chave], 1)}</span></span>
     </div>`).join('') + '<p class="regua-nota">O traço vertical marca o CDI: a barra da estratégia precisa passar dele.</p>'
+    + (avisoPassado(pct.estrategia, pct.cdi) ? `<p class="regua-aviso">${avisoPassado(pct.estrategia, pct.cdi)}</p>` : '')
     + (aviso ? `<p class="regua-nota">${aviso}</p>` : '');
   const selo = document.getElementById('verdictStatus');
   selo.textContent = st.aprovada ? 'Aprovada nos 4 Gates, só para simulação' : `${st.mesmoGrafico ? 'Não aprovada nos 4 Gates' : 'Sem teste diário nos 4 Gates'}: não use com dinheiro de verdade`;
@@ -2234,6 +2265,7 @@ function renderEquityPane() {
   const canvas = document.getElementById('eqCanvas');
   const { ctx, w, h } = prepCanvas(canvas);
   const { eq, cdiEq, bhEq } = computed;
+  document.getElementById('eqFrase').textContent = fraseDinheiro(computed.metrics, state.capital);
   const start = state.viewStart, end = state.viewEnd;
   const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
@@ -2266,6 +2298,7 @@ function renderAllocPane() {
   if (state.allocMode === 'alloc') {
     document.getElementById('allocTitle').textContent = 'Quanto estava investido em cada dia';
     document.getElementById('allocLegenda').textContent = legendaAlocacao(state.useCdi);
+    document.getElementById('allocFrase').textContent = fraseInvestido(pos, computed.metrics.avgExp);
     const caixa = cor('cdi') + '4d', risco = cor('serie');
     drawGridY(ctx, w, h, 0, 100, v => Math.round(v) + '%', 2);
     for (let i = start; i < end; i++) {
@@ -2280,6 +2313,9 @@ function renderAllocPane() {
   } else {
     document.getElementById('allocTitle').textContent = 'Quedas da estratégia';
     document.getElementById('allocLegenda').textContent = 'Quanto faltava para voltar ao ponto mais alto.';
+    const { maxDd, maxDdDate } = computed.metrics;
+    document.getElementById('allocFrase').textContent = maxDd < 0
+      ? `Pior queda do período completo: ${maxDd.toFixed(1).replace('.', ',')}%. ${quandoCaiu(maxDd, maxDdDate)}.` : 'Sem queda no período.';
     let minD = -1;
     for (let i = start; i < end; i++) if (dd[i] < minD) minD = dd[i];
     minD = Math.min(minD * 1.15, -2);
@@ -2507,6 +2543,7 @@ document.querySelectorAll('.pill[data-ov]').forEach(btn => {
 document.getElementById('closeProjectionBtn').addEventListener('click', () => {
   const toggle = document.querySelector('[data-ov="volcone"]');
   toggle.click();
+  toggle.closest('details').open = true;
   toggle.focus();
 });
 
@@ -2678,7 +2715,7 @@ function renderProvenance() {
   const el = document.getElementById('provFooter');
   if (el) {
     const la = prov.lookahead_verified ? ' · sem usar preços do futuro (verificado)' : '';
-    el.innerHTML = `<strong>Origem dos dados (SHA-256):</strong> <code>${parts.join(' · ') || 'local'}</code><br>Gerado em: ${prov.generated_at_utc || 'local'}${la}`;
+    el.innerHTML = `Dados gerados em ${prov.generated_at_utc ? dataBr(prov.generated_at_utc) : 'arquivo local'}${la}.<details class="origem"><summary>Conferir a origem dos dados</summary>Códigos SHA-256 dos arquivos: <code>${parts.join(' · ') || 'local'}</code></details>`;
   }
 }
 
@@ -2979,7 +3016,7 @@ const infoText = {
   },
   painel: {
     title: 'Como ler o painel',
-    body: '<p>Escolha o ativo e a estratégia no topo. A resposta em destaque diz se a simulação rendeu mais que o CDI, já sem o imposto. Se a barra da estratégia não passa do traço vertical, deixar no CDI rendeu mais.</p><p>No gráfico, o fundo azul mostra quando havia dinheiro investido, e os triângulos marcam as compras (verde) e as vendas (vermelho). Escolha o período e use as setas para navegar. Níveis de risco mostra valores calculados a partir do último dia visível. Projeção abre uma simulação separada baseada no último fechamento disponível.</p><p>Os números ao lado do gráfico são do período completo. Em telas menores, ficam abaixo dele.</p>',
+    body: '<p>Escolha o ativo e a estratégia no topo. A resposta em destaque diz se a simulação rendeu mais que o CDI, já descontado o imposto. Se a barra da estratégia não passa do traço vertical, deixar no CDI rendeu mais.</p><p>No gráfico, o fundo azul mostra quando havia dinheiro investido, e os triângulos marcam as compras (verde) e as vendas (vermelho). Escolha o período e use as setas para navegar. Em “Mais opções do gráfico”, Níveis de risco mostra valores calculados a partir do último dia visível. Projeção abre uma simulação separada baseada no último fechamento disponível.</p><p>Os números ao lado do gráfico são do período completo. Em telas menores, ficam abaixo dele.</p>',
   },
 };
 function openInfo(key) {

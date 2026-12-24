@@ -159,6 +159,33 @@ class TestEntendimento(unittest.TestCase):
         self.assertEqual(r, ["Sem queda no período", "Em 15/10/2025, contando do ponto mais alto até ali",
                              "Na barra 17, contando do ponto mais alto até ali"])
 
+    def test_grafico_do_dinheiro_diz_a_conclusao(self) -> None:
+        r = _rodar_js(["fmtBRL", "fraseDinheiro"], """return [[24.07, 30.22, 16, 25], [35.70, 30.23, 29, 25], [31.1, 30.23, 23, 25], [30.22, 30.22, 25, 25]]
+            .map(([retPct, cdiPct, retLiq, cdiLiq]) => fraseDinheiro({retPct, cdiPct, retLiq, cdiLiq}, 10000));""")
+        self.assertEqual([t.replace("\u00a0", " ") for t in r], [
+            "No fim do período completo, a estratégia ficou R$ 615 abaixo do CDI, antes do imposto.",
+            "No fim do período completo, a estratégia ficou R$ 547 acima do CDI, antes do imposto.",
+            "No fim do período completo, a estratégia ficou R$ 87 acima do CDI, antes do imposto. Depois do imposto, ficou abaixo.",
+            "No fim do período completo, a estratégia empatou com o CDI, antes do imposto."])
+
+    def test_grafico_do_investido_diz_a_conclusao(self) -> None:
+        r = _rodar_js(["fraseInvestido"], "return [fraseInvestido([0, 0.4, 0.4, 0], 20.5), fraseInvestido([0, 0], 0)];")
+        self.assertEqual(r, ["No período completo, teve dinheiro no ativo em 50% do tempo. Em média, 20,5% do total.",
+                             "No período completo, não investiu no ativo em nenhum momento."])
+
+    def test_ganhar_do_cdi_vem_com_aviso_forte(self) -> None:
+        r = _rodar_js(["avisoPassado"], "return [avisoPassado(31.7, 25.7), avisoPassado(16.5, 25.7), avisoPassado(25.72, 25.7)];")
+        self.assertIn("em geral não repetiu", r[0])
+        self.assertEqual(r[1:], ["", ""])
+
+    def test_opcoes_avancadas_ficam_recolhidas(self) -> None:
+        extras = re.search(r'(?s)<details class="mais-camadas".*?</details>', HTML).group(0)
+        self.assertEqual(re.findall(r'data-ov="(\w+)"', extras), ["bb", "donchian", "riskwall", "volcone"])
+        self.assertIn('<details class="origem"', HTML)
+
+    def test_pagina_nao_pula_ao_carregar(self) -> None:
+        self.assertIn("#splash:not(.done) ~ * { visibility: hidden; }", CSS)
+
     def test_resposta_vem_antes_do_grafico(self) -> None:
         self.assertLess(HTML.index('id="plainVerdict"'), HTML.index('id="mainCanvas"'))
         self.assertLess(HTML.index('id="mainCanvas"'), HTML.index('class="mkt-strip"'))
