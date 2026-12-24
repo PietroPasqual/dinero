@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Dinero View · rendeu mais que o CDI?</title>
 <meta name="description" content="Dinero View: simulação histórica em BRL (Spot, long-only). Não é recomendação de investimento.">
 <meta name="theme-color" content="#141d2c">
@@ -148,7 +148,7 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .verdict-status.bad { color: var(--bear); background: var(--bad-bg); }
 .como-funciona { margin-top: var(--e3); max-width: 75ch; font-size: var(--t3); }
 
-.help-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--e2); }
+.help-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--e2); }
 .help-dashboard { min-height: 48px; font-weight: 600; background: var(--panel); }
 
 .pane-wrap { min-width: 0; padding: var(--e3) 0 var(--e2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--raio-superficie); overflow: hidden; }
@@ -385,12 +385,48 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
   .tab-panel, .info-dialog-content { padding: var(--e4) var(--e3); }
   .info-dialog-content th, .info-dialog-content td { padding-left: 2px; padding-right: 2px; }
 }
+.plano-presets { display: flex; flex-wrap: wrap; gap: var(--e2); margin-bottom: var(--e3); }
+.plano-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e2) var(--e3); }
+.plano-soma { margin-bottom: var(--e3); padding: var(--e2) var(--e3); font-size: var(--t2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--raio-controle); }
+.plano-soma.ok { color: var(--bull); background: var(--ok-bg); border-color: var(--bull); }
+.plano-soma.warn { color: var(--bear); background: var(--bad-bg); border-color: var(--bear); }
+.plano-secao { margin-top: var(--e4); padding-top: var(--e4); border-top: 1px solid var(--border); }
+.plano-checks { display: grid; gap: var(--e2); margin-bottom: var(--e3); }
+.plano-check { display: flex; align-items: flex-start; gap: var(--e2); padding: var(--e2) var(--e3); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--raio-controle); cursor: pointer; font-size: var(--t2); }
+.plano-check input { margin-top: 4px; width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--fill); }
+.plano-check-status { margin-bottom: var(--e3); font-size: var(--t2); font-weight: 600; color: var(--accent); }
+.carteira-mix { margin: var(--e3) 0; padding: var(--e3); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--raio-controle); }
+.carteira-mix-bar { display: flex; height: 10px; overflow: hidden; margin: var(--e2) 0; background: var(--bg); border-radius: 99px; }
+.carteira-mix-list { display: grid; gap: var(--e1); font-size: var(--t1); }
+.carteira-mix-row { display: flex; justify-content: space-between; align-items: center; gap: var(--e2); font-variant-numeric: tabular-nums; }
+.carteira-mix-row span:first-child { display: flex; align-items: center; gap: var(--e2); min-width: 0; }
+.backup-row { display: flex; flex-wrap: wrap; gap: var(--e2); margin-top: var(--e3); }
+.backup-row .mini-btn { flex: 1 1 auto; }
+.btn.confirming { color: var(--bear); background: var(--bad-bg); border-color: var(--bear); }
+#planoResultado, #metaResultado, #darfResultado, #reservaResultado, #poupancaResultado { overflow-x: auto; }
+#planoResultado td:not(:first-child), #metaResultado td:not(:first-child), #darfResultado td:not(:first-child), #reservaResultado td:not(:first-child), #poupancaResultado td:not(:first-child) { white-space: nowrap; }
+.inicio-passos { display: grid; gap: var(--e2); margin-bottom: var(--e3); }
+.inicio-passo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--e2); padding: var(--e2) var(--e3); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--raio-controle); font-size: var(--t2); }
+.glossario-fold { margin-top: var(--e3); padding: var(--e2) var(--e3); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--raio-controle); }
+.glossario-fold summary { cursor: pointer; font-weight: 600; font-size: var(--t2); min-height: 44px; display: flex; align-items: center; }
+.glossario-dl { display: grid; gap: var(--e2); margin-top: var(--e2); font-size: var(--t2); }
+.glossario-dl dt { font-weight: 600; color: var(--accent); }
+.glossario-dl dd { color: var(--muted); }
+@media (max-width: 768px) {
+  .plano-grid { grid-template-columns: 1fr; }
+}
+@media print {
+  .topbar, .mobile-nav, .help-row, .chart-controls, .pane-actions, .tabs, dialog, .modal-backdrop, #splash, .backup-row, .aporte-actions { display: none !important; }
+  .workspace { grid-template-columns: 1fr; padding: 0; }
+  .pane-wrap, .sidebar, .plain-verdict, .comparar { break-inside: avoid; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; scroll-behavior: auto !important; }
 }
 </style>
 </head>
 <body>
+<script id="themeInit">try{if(localStorage.getItem("dinero_tema")==="claro")document.body.classList.add("light-theme");}catch(_){}</script>
 <div id="splash" aria-hidden="true"><img src="icon.svg" alt=""><span>Dinero View</span></div>
 <div class="app">
   <header class="topbar">
@@ -452,10 +488,12 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
       </section>
 
       <div class="help-row">
+        <button id="inicioBtn" type="button" class="btn active help-dashboard">Começando do zero</button>
         <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
         <button id="perfilBtn" type="button" class="btn help-dashboard">Quanto posso arriscar?</button>
         <button id="longoBtn" type="button" class="btn help-dashboard">E no longo prazo?</button>
         <button id="rendaBtn" type="button" class="btn help-dashboard">CDB, LCI ou Tesouro?</button>
+        <button id="planoBtn" type="button" class="btn help-dashboard">Planejar próximo aporte</button>
       </div>
 
       <section id="graficoPreco" class="pane-wrap pane-main">
@@ -708,6 +746,18 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
           <thead><tr><th>Compra</th><th>Vale hoje</th></tr></thead>
           <tbody></tbody>
         </table>
+        <div id="carteiraMix" class="carteira-mix" hidden>
+          <div class="kpi-label">Composição das suas compras hoje</div>
+          <div id="carteiraMixBar" class="carteira-mix-bar" aria-hidden="true"></div>
+          <div id="carteiraMixList" class="carteira-mix-list"></div>
+        </div>
+        <div class="backup-row">
+          <button id="exportComprasBtn" class="mini-btn" type="button">Salvar backup (JSON)</button>
+          <button id="exportComprasCsvBtn" class="mini-btn" type="button">Baixar extrato (CSV)</button>
+          <button id="importComprasBtn" class="mini-btn" type="button">Restaurar backup</button>
+          <input id="importComprasInput" type="file" accept=".json,application/json" hidden aria-label="Restaurar backup de compras em JSON">
+          <button id="abrirPlanoComAporteBtn" class="mini-btn" type="button">Planejar próximo aporte</button>
+        </div>
 
         <h2 class="section-title">Tudo somado</h2>
         <div class="kpi-grid">
@@ -875,6 +925,188 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
     <p>A conta desconta um custo aproximado dos ETFs, mas não o imposto. A pior queda usa o fim de cada mês; no dia a dia foi maior.</p>
     <p>É estudo do passado, não é recomendação de investimento. As carteiras foram escolhidas por nós, já conhecendo a história, e o futuro pode ser diferente.</p>
     <button id="longoFechar" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
+<dialog id="inicioDialog" aria-labelledby="inicioTitulo">
+  <div class="info-dialog-content">
+    <h2 id="inicioTitulo" tabindex="-1" autofocus style="outline:none;">Começando do zero</h2>
+    <p>Se você nunca aplicou dinheiro fora da conta corrente ou da poupança, siga esta ordem simples. Tudo é calculado no seu navegador, sem cadastro e sem enviar nada para fora.</p>
+
+    <section aria-labelledby="reservaTitulo">
+      <h3 id="reservaTitulo">1. Calcule sua Reserva de Emergência</h3>
+      <p><small>Antes de aceitar qualquer oscilação, vale ter um colchão em liquidez diária para imprevistos (6 meses de gastos essenciais para renda estável ou 12 meses para renda variável/autônomo).</small></p>
+      <form id="reservaForm">
+        <div class="plano-grid">
+          <label>Gastos essenciais por mês (R$)
+            <input id="resGasto" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="100" data-max="1000000" value="2.500" required></label>
+          <label>Estabilidade da renda
+            <select id="resPerfil" class="field-in">
+              <option value="6">Renda fixa / CLT (6 meses)</option>
+              <option value="12">Autônomo / variável (12 meses)</option>
+            </select></label>
+          <label>Quanto já tem guardado hoje (R$)
+            <input id="resAtual" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100000000" value="0" required></label>
+          <label>Quanto pode guardar por mês (R$)
+            <input id="resMensal" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="10" data-max="1000000" value="500" required></label>
+        </div>
+        <button class="btn active" type="submit">Calcular reserva</button>
+      </form>
+      <div id="reservaResultado" aria-live="polite"></div>
+    </section>
+
+    <section class="plano-secao" aria-labelledby="poupancaTitulo">
+      <h3 id="poupancaTitulo">2. Poupança vs. 100% do CDI (depois do imposto)</h3>
+      <p><small>Veja em reais quanto dinheiro pode ficar na mesa na poupança em comparação a uma aplicação simples de 100% do CDI (como Tesouro Selic ou CDB com liquidez diária e FGC). A TR é a taxa que se soma ao juro da poupança; em dezembro de 2026 era 0,17% ao mês.</small></p>
+      <form id="poupancaForm">
+        <div class="plano-grid">
+          <label>Valor inicial (R$)
+            <input id="poupInicial" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100000000" value="5.000" required></label>
+          <label>Guardar por mês (R$)
+            <input id="poupMensal" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000" value="300" required></label>
+          <label>Prazo (meses)
+            <input id="poupMeses" class="field-in" type="text" inputmode="numeric" autocomplete="off" data-min="1" data-max="360" data-inteiro value="24" required></label>
+          <label>TR por mês (%)
+            <input id="poupTr" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="2" value="0,17" required></label>
+        </div>
+        <button class="btn active" type="submit">Comparar Poupança vs. CDI</button>
+      </form>
+      <div id="poupancaResultado" aria-live="polite"></div>
+    </section>
+
+    <section class="plano-secao" aria-labelledby="roteiroTitulo">
+      <h3 id="roteiroTitulo">3. Próximos passos na ordem certa</h3>
+      <div class="inicio-passos">
+        <div class="inicio-passo"><span><strong>Passo A:</strong> Compare as taxas do seu banco (CDB, LCI/LCA e Tesouro).</span><button id="inicioIrRenda" class="mini-btn" type="button">Abrir CDB, LCI ou Tesouro?</button></div>
+        <div class="inicio-passo"><span><strong>Passo B:</strong> Descubra seu limite de queda antes de ir para bolsa ou cripto.</span><button id="inicioIrPerfil" class="mini-btn" type="button">Abrir Quanto posso arriscar?</button></div>
+        <div class="inicio-passo"><span><strong>Passo C:</strong> Organize o aporte mensal, checklist e impostos.</span><button id="inicioIrPlano" class="mini-btn" type="button">Abrir Planejar próximo aporte</button></div>
+      </div>
+    </section>
+
+    <details class="glossario-fold">
+      <summary>4. Dicionário sem economês (8 termos essenciais)</summary>
+      <dl class="glossario-dl">
+        <div><dt>Selic</dt><dd>Taxa básica de juros do Brasil definida pelo Banco Central; é o piso de referência para renda fixa segura.</dd></div>
+        <div><dt>CDI</dt><dd>Taxa de juros entre bancos que anda quase colada na Selic. Quando um CDB paga “100% do CDI”, acompanha esse rendimento.</dd></div>
+        <div><dt>IPCA</dt><dd>Índice oficial de inflação medido pelo IBGE. Seu ganho real é apenas o que sobra acima do IPCA.</dd></div>
+        <div><dt>Liquidez diária</dt><dd>Possibilidade de pedir o resgate e ter o dinheiro disponível no mesmo dia ou no dia útil seguinte — essencial para reserva de emergência.</dd></div>
+        <div><dt>FGC (Fundo Garantidor de Créditos)</dt><dd>Proteção de até R$ 250 mil por CPF e instituição financeira (teto de R$ 1 milhão a cada 4 anos) em CDB, LCI, LCA e poupança.</dd></div>
+        <div><dt>Tesouro Direto</dt><dd>Programa para emprestar dinheiro ao Governo Federal. O Tesouro Selic oscila muito pouco; o Tesouro IPCA+ pode cair se vendido antes do vencimento.</dd></div>
+        <div><dt>ETF</dt><dd>Fundo negociado na bolsa que copia um índice inteiro de uma vez (por exemplo, dezenas de empresas do Brasil ou dos EUA em uma única cota).</dd></div>
+        <div><dt>IOF regressivo</dt><dd>Imposto cobrado apenas sobre o rendimento em resgates de renda fixa feitos antes de 30 dias corridos; a partir do 30º dia, zera.</dd></div>
+      </dl>
+    </details>
+
+    <p style="margin-top:var(--e3);"><small>Guia educacional de organização financeira, não é recomendação de investimento. A decisão final é sempre sua.</small></p>
+    <button id="inicioFechar" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
+<dialog id="planoDialog" aria-labelledby="planoTitulo">
+  <div class="info-dialog-content">
+    <h2 id="planoTitulo" tabindex="-1" autofocus style="outline:none;">Planejar próximo aporte</h2>
+    <p>Organize quanto colocar em cada classe sem precisar vender o que já tem, simule metas acima da inflação e confira o checklist antes de enviar dinheiro à corretora. Nada é enviado para fora do navegador.</p>
+
+    <section aria-labelledby="planoRebalTitulo">
+      <h3 id="planoRebalTitulo">1. Rebalancear só com o novo aporte (sem gerar IR)</h3>
+      <p><small>Preenche o que falta em cada classe para aproximar sua carteira da meta escolhida. Se já registrou compras em Meu Aporte, puxe os valores atuais com um clique.</small></p>
+      <div class="plano-presets" role="group" aria-label="Exemplos didáticos de divisão">
+        <button id="puxarCarteiraBtn" class="mini-btn" type="button">Puxar de Meu Aporte</button>
+        <button class="mini-btn plano-preset" data-preset="80,10,10,0,0" type="button">Exemplo 80/20</button>
+        <button class="mini-btn plano-preset" data-preset="60,15,15,5,5" type="button">Exemplo 60/40</button>
+        <button class="mini-btn plano-preset" data-preset="50,15,20,10,5" type="button">Exemplo 50/50</button>
+      </div>
+      <form id="planoForm">
+        <div class="plano-grid">
+          <label>Novo aporte de hoje (R$)
+            <input id="planoAporte" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="10" data-max="1000000000" value="1.000" required></label>
+          <label>Quanto já tem em Renda Fixa / CDI (R$)
+            <input id="planoAtualRf" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="5.000" required></label>
+        </div>
+        <div class="plano-grid">
+          <label>Atual em Ações Brasil / BOVA11 (R$)
+            <input id="planoAtualBr" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="0" required></label>
+          <label>Atual em Ações EUA / IVVB11 (R$)
+            <input id="planoAtualUs" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="0" required></label>
+          <label>Atual em Ouro / GOLD11 (R$)
+            <input id="planoAtualOuro" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="0" required></label>
+          <label>Atual em Bitcoin / BTCBRL (R$)
+            <input id="planoAtualBtc" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="0" required></label>
+        </div>
+        <div class="plano-grid">
+          <label>Meta Renda Fixa / CDI (%)
+            <input id="planoMetaRf" class="field-in plano-meta" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="60" required></label>
+          <label>Meta Ações Brasil (%)
+            <input id="planoMetaBr" class="field-in plano-meta" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="15" required></label>
+          <label>Meta Ações EUA (%)
+            <input id="planoMetaUs" class="field-in plano-meta" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="15" required></label>
+          <label>Meta Ouro (%)
+            <input id="planoMetaOuro" class="field-in plano-meta" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="5" required></label>
+          <label>Meta Bitcoin (%)
+            <input id="planoMetaBtc" class="field-in plano-meta" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="5" required></label>
+        </div>
+        <div id="planoSoma" class="plano-soma ok" aria-live="polite">Soma das metas: 100%</div>
+        <button class="btn active" type="submit">Calcular distribuição do aporte</button>
+      </form>
+      <div id="planoResultado" aria-live="polite"></div>
+    </section>
+
+    <section class="plano-secao" aria-labelledby="planoMetaTitulo">
+      <h3 id="planoMetaTitulo">2. Simular acúmulo e renda real (acima do IPCA)</h3>
+      <p><small>Mostra o valor em poder de compra de hoje, já descontando a inflação.</small></p>
+      <form id="metaForm">
+        <div class="plano-grid">
+          <label>Patrimônio inicial (R$)
+            <input id="metaInicial" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="10.000" required></label>
+          <label>Aporte mensal (R$)
+            <input id="metaMensal" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="10000000" value="1.000" required></label>
+          <label>Prazo (anos)
+            <input id="metaAnos" class="field-in" type="text" inputmode="numeric" autocomplete="off" data-min="1" data-max="50" data-inteiro value="10" required></label>
+          <label>Ganho real anual acima do IPCA (%)
+            <input id="metaTaxaReal" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="25" value="4,5" required></label>
+        </div>
+        <p id="metaFocusDica"><small></small></p>
+        <button class="btn active" type="submit">Simular meta</button>
+      </form>
+      <div id="metaResultado" aria-live="polite"></div>
+    </section>
+
+    <section class="plano-secao" aria-labelledby="planoCheckTitulo">
+      <h3 id="planoCheckTitulo">3. Checklist antes de aportar</h3>
+      <div id="planoCheckStatus" class="plano-check-status" aria-live="polite">0 de 5 conferidos</div>
+      <div class="plano-checks" id="planoChecks">
+        <label class="plano-check"><input type="checkbox" data-check="divida"><span>Estou sem dívidas caras (cartão rotativo ou cheque especial).</span></label>
+        <label class="plano-check"><input type="checkbox" data-check="reserva"><span>Minha reserva de emergência (6+ meses de gastos) está em liquidez diária.</span></label>
+        <label class="plano-check"><input type="checkbox" data-check="risco"><span>Conferi meu limite de queda em “Quanto posso arriscar?”.</span></label>
+        <label class="plano-check"><input type="checkbox" data-check="imposto"><span>Conferi prazo, liquidez, FGC e imposto em “CDB, LCI ou Tesouro?”.</span></label>
+        <label class="plano-check"><input type="checkbox" data-check="orcamento"><span>O valor deste aporte não faz falta para as contas do mês.</span></label>
+      </div>
+    </section>
+
+    <section class="plano-secao" aria-labelledby="planoDarfTitulo">
+      <h3 id="planoDarfTitulo">4. Simular venda, imposto (DARF) e IOF</h3>
+      <p><small>Estime o imposto antes de resgatar ou vender. Para renda fixa, inclui o IOF regressivo em resgates abaixo de 30 dias corridos.</small></p>
+      <form id="darfForm">
+        <div class="plano-grid">
+          <label>Tipo de ativo
+            <select id="darfTipo" class="field-in">
+              <option value="acao">Ações BR à vista (isento até R$ 20 mil/mês)</option>
+              <option value="etf_rv">ETF de Renda Variável B3 (15%, sem isenção)</option>
+              <option value="cripto">Cripto em corretora nacional (isento até R$ 35 mil/mês)</option>
+              <option value="rf">Renda Fixa — CDB / Tesouro (IOF + IR na fonte)</option>
+            </select></label>
+          <label>Total vendido ou resgatado no mês (R$)
+            <input id="darfVendido" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1" data-max="1000000000" value="15.000" required></label>
+          <label>Lucro da operação (R$; prejuízo com sinal de menos)
+            <input id="darfLucro" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="-1000000000" data-max="1000000000" value="2.000" required></label>
+          <label id="darfExtraLabel">Prejuízo acumulado de meses anteriores (R$)
+            <input id="darfExtra" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="0"></label>
+        </div>
+        <button class="btn active" type="submit">Estimar imposto</button>
+      </form>
+      <div id="darfResultado" aria-live="polite"></div>
+    </section>
+
+    <p><small>Ferramenta de organização e simulação matemática, não é recomendação de investimento. Os exemplos de divisão são didáticos e a decisão final é sempre sua.</small></p>
+    <button id="planoFechar" class="btn" type="button">Fechar</button>
   </div>
 </dialog>
 <div id="cmdModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
@@ -1287,12 +1519,17 @@ function numeroBr(texto) {
   if (/^([1-9]\d{0,2}(\.\d{3})+|\d+)(,\d+)?$/.test(t)) return Number(t.replaceAll('.', '').replace(',', '.'));
   return /^\d+\.\d+$/.test(t) ? Number(t) : NaN;
 }
+// Só para campos que aceitam prejuízo (data-min negativo): os demais continuam recusando o sinal.
+function numeroComSinal(texto) {
+  const t = String(texto).trim();
+  return /^[-−]/.test(t) ? -numeroBr(t.slice(1)) : numeroBr(t);
+}
 function textoNumero(n) {
   return n.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
 }
 function erroNumero(texto, min, max, inteiro, obrigatorio) {
   if (!texto.trim()) return obrigatorio ? 'Preencha este campo.' : '';
-  const n = numeroBr(texto);
+  const n = min < 0 ? numeroComSinal(texto) : numeroBr(texto);
   if (Number.isNaN(n)) return 'Digite só o número, com vírgula para os centavos. Exemplo: 10.000,50';
   if (inteiro && !Number.isInteger(n)) return 'Digite um número inteiro, sem vírgula.';
   return n < min || n > max ? `Digite um valor de ${textoNumero(min)} a ${textoNumero(max)}.${inteiro ? '' : ' Use vírgula para a parte decimal.'}` : '';
@@ -2979,7 +3216,7 @@ const TUT_STEPS = [
   },
   {
     title: '5. Entenda o gráfico e use os seus dados',
-    body: 'O fundo azul marca quando a estratégia estava investida; quanto mais forte, maior a parte em risco. Em <strong>Meu Aporte</strong>, some as suas compras e compare com o CDI e a inflação. Em <strong>Abrir arquivo</strong>, abra um arquivo de preços seu; ele não sai do seu navegador.'
+    body: 'O fundo azul marca quando a estratégia estava investida; quanto mais forte, maior a parte em risco. Em <strong>Meu Aporte</strong>, some as suas compras, faça backup em JSON e compare com o CDI e a inflação. Use <strong>Planejar próximo aporte</strong> para dividir novos aportes sem vender nada e simular metas acima do IPCA. Em <strong>Abrir arquivo</strong>, abra um arquivo de preços seu; ele não sai do seu navegador.'
   }
 ];
 let tutIdx = 0;
@@ -3204,6 +3441,7 @@ function mostrarPerfil() {
     const anos = [...new Set([q.pico.slice(0, 4), q.vale.slice(0, 4)])].join(' a ');
     return `<tr><td>${ativo}<br><small>${q.base}</small></td><td>${fmtPct(q.pct, 0)}<br><small>${anos}</small></td><td>${pct}%</td><td>${fmtBRL(valor * pct / 100, 0)}</td></tr>`;
   });
+  state.ultimoLimiteRisco = Math.max(0, ...com.map(ativo => limiteRisco({ ...base, quedaPct: piorQueda(ativo).pct }).pct));
   const aprovadas = Object.values(EMBEDDED_DATA.gatesByKey || {}).filter(g => g.overall && g.bonferroni_passed).length;
   saida.innerHTML = `<table><thead><tr><th>Ativo</th><th>Pior queda</th><th>Limite</th><th>Em reais</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
     <p>Cada limite supõe <strong>um único ativo de risco</strong> e o resto em algo seguro. Se dividir entre vários, a soma precisa ser menor. É o máximo, não uma meta, e nunca passa de 50%.${prazoAnos < 5 ? ' Pelo prazo de 2 a 5 anos, a conta usa metade.' : ''}</p>
@@ -3380,7 +3618,7 @@ function buildCmdEntries() {
     { label: 'BTC/BRL · Spot Bitcoin em Reais', tag: 'ATIVO', act: () => selectAssetQuick('BTCBRL') },
     { label: 'USDT/BRL · Dólar Digital em Reais', tag: 'ATIVO', act: () => selectAssetQuick('USDTBRL') },
   ];
-  [['perfilBtn', 'limite de risco'], ['longoBtn', 'histórico, muitos anos'], ['rendaBtn', 'renda fixa, LCA, IPCA+']].forEach(([id, assunto]) => {
+  [['perfilBtn', 'limite de risco'], ['longoBtn', 'histórico, muitos anos'], ['rendaBtn', 'renda fixa, LCA, IPCA+'], ['inicioBtn', 'iniciante, comecar do zero, reserva de emergencia, poupanca, glossario'], ['planoBtn', 'rebalancear, juros compostos, meta, checklist, darf, iof, imposto venda']].forEach(([id, assunto]) => {
     const btn = document.getElementById(id);
     entries.push({ label: `${btn.textContent} (${assunto})`, tag: 'AJUDA', act: () => btn.click() });
   });
@@ -3663,6 +3901,7 @@ function computeAporteMetrics() {
     serieDe: serieDoAtivo, motivoDe: c => compraSemSerie(c, nomeCsv()), regraDe: regraIr, ipca: EMBEDDED_DATA.ipca,
   });
   renderCompras();
+  renderCarteiraMix();
   const t = carteira.total, note = document.getElementById('apNote');
   if (!t) {
     limparAporte();
@@ -3707,7 +3946,7 @@ document.querySelectorAll('input[data-min]').forEach(campo => {
   const erro = () => erroNumero(campo.value, Number(campo.dataset.min), Number(campo.dataset.max), 'inteiro' in campo.dataset, campo.required);
   campo.addEventListener('input', () => campo.setCustomValidity(erro()));
   // Ao sair do campo, mostra como o número foi entendido: 10000 vira 10.000.
-  campo.addEventListener('change', () => { if (campo.value.trim() && !erro()) campo.value = textoNumero(numeroBr(campo.value)); });
+  campo.addEventListener('change', () => { if (campo.value.trim() && !erro()) campo.value = textoNumero((Number(campo.dataset.min) < 0 ? numeroComSinal : numeroBr)(campo.value)); });
 });
 
 document.getElementById('applyAporteBtn').addEventListener('click', () => {
@@ -3718,7 +3957,24 @@ document.getElementById('applyAporteBtn').addEventListener('click', () => {
   const ativo = document.getElementById('aporteAtivo').value;
   const nova = { asset: ativo, date: dateVal, amount: amountVal, customPrice: Number.isFinite(customP) && customP > 0 ? customP : null, csv: ativo === 'CUSTOM' ? nomeCsv() : null };
   const igual = state.compras.some(c => JSON.stringify(c) === JSON.stringify(nova));
-  if (igual && !window.confirm('Você já adicionou uma compra igual a esta. Quer adicionar outra?')) return;
+  const btnAdd = document.getElementById('applyAporteBtn');
+  const chaveDup = JSON.stringify(nova);
+  if (igual && btnAdd.dataset.confirmDup !== chaveDup) {
+    btnAdd.dataset.confirmDup = chaveDup;
+    btnAdd.classList.add('confirming');
+    btnAdd.textContent = 'Confirmar compra repetida';
+    clearTimeout(btnAdd._dupTimer);
+    btnAdd._dupTimer = setTimeout(() => {
+      delete btnAdd.dataset.confirmDup;
+      btnAdd.classList.remove('confirming');
+      btnAdd.textContent = 'Adicionar compra';
+    }, 4500);
+    return;
+  }
+  delete btnAdd.dataset.confirmDup;
+  btnAdd.classList.remove('confirming');
+  btnAdd.textContent = 'Adicionar compra';
+  clearTimeout(btnAdd._dupTimer);
   state.compras.push(nova);
   guardarCompras();
   if (state.asset !== ativo) selectAssetQuick(ativo);
@@ -3730,8 +3986,25 @@ document.getElementById('applyAporteBtn').addEventListener('click', () => {
   renderAll();
 });
 
-document.getElementById('clearAporteBtn').addEventListener('click', () => {
-  if (!state.compras.length || (state.compras.length > 1 && !window.confirm(`Apagar as ${state.compras.length} compras da lista?`))) return;
+document.getElementById('clearAporteBtn').addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  if (!state.compras.length) return;
+  if (state.compras.length > 1 && btn.dataset.confirmClear !== '1') {
+    btn.dataset.confirmClear = '1';
+    btn.classList.add('confirming');
+    btn.textContent = `Confirmar apagar (${state.compras.length})`;
+    clearTimeout(btn._clrTimer);
+    btn._clrTimer = setTimeout(() => {
+      delete btn.dataset.confirmClear;
+      btn.classList.remove('confirming');
+      btn.textContent = 'Apagar todas';
+    }, 4500);
+    return;
+  }
+  delete btn.dataset.confirmClear;
+  btn.classList.remove('confirming');
+  btn.textContent = 'Apagar todas';
+  clearTimeout(btn._clrTimer);
   state.compras = [];
   guardarCompras();
   state.viewStart = 0;
@@ -3746,6 +4019,642 @@ document.querySelectorAll('.hz-btn').forEach(btn => {
     recompute();
   });
 });
+
+
+// Rebalanceamento pelo próximo aporte: direciona dinheiro novo apenas para classes abaixo da meta, sem vender nada.
+function calcularRebalanceamentoAporte({ aporte, classes }) {
+  const valorAporte = Number(aporte);
+  if (!(valorAporte > 0) || !Array.isArray(classes) || !classes.length) return { erro: 'Informe um valor de aporte válido.' };
+  const somaMetas = classes.reduce((s, c) => s + (Number(c.metaPct) || 0), 0);
+  if (Math.abs(somaMetas - 100) > 0.01) return { erro: `As metas somam ${somaMetas.toFixed(1).replace('.', ',')}%. Ajuste para fechar em 100%.` };
+  const totalAtual = classes.reduce((s, c) => s + Math.max(0, Number(c.atual) || 0), 0);
+  const totalDepois = totalAtual + valorAporte;
+  const itens = classes.map(c => {
+    const atual = Math.max(0, Number(c.atual) || 0);
+    const metaPct = Math.max(0, Number(c.metaPct) || 0);
+    const alvoValor = totalDepois * (metaPct / 100);
+    const deficit = Math.max(0, alvoValor - atual);
+    return { id: c.id, nome: c.nome, atual, metaPct, alvoValor, deficit, aportar: 0 };
+  });
+  const somaDeficit = itens.reduce((s, x) => s + x.deficit, 0);
+  if (somaDeficit > 1e-9) {
+    if (somaDeficit >= valorAporte) {
+      itens.forEach(x => { x.aportar = valorAporte * (x.deficit / somaDeficit); });
+    } else {
+      const sobra = valorAporte - somaDeficit;
+      itens.forEach(x => { x.aportar = x.deficit + sobra * (x.metaPct / 100); });
+    }
+  } else {
+    itens.forEach(x => { x.aportar = valorAporte * (x.metaPct / 100); });
+  }
+  const linhas = itens.map(x => {
+    const depois = x.atual + x.aportar;
+    return {
+      id: x.id, nome: x.nome, atual: x.atual, metaPct: x.metaPct,
+      atualPct: totalAtual > 0 ? (x.atual / totalAtual) * 100 : 0,
+      aportar: x.aportar,
+      depois,
+      depoisPct: totalDepois > 0 ? (depois / totalDepois) * 100 : 0,
+    };
+  });
+  return { erro: '', totalAtual, totalDepois, aporte: valorAporte, linhas };
+}
+
+// Simulação de juros compostos em termos reais (acima da inflação) e estimativa de renda mensal sustentável.
+function simularMetaPatrimonial({ inicial, mensal, anos, taxaRealAnual }) {
+  const p0 = Math.max(0, Number(inicial) || 0);
+  const pm = Math.max(0, Number(mensal) || 0);
+  const nAnos = Math.round(Number(anos) || 0);
+  const rAnual = Math.max(0, Number(taxaRealAnual) || 0) / 100;
+  if (!(nAnos >= 1 && nAnos <= 50)) return { erro: 'Informe um prazo entre 1 e 50 anos.' };
+  const meses = nAnos * 12;
+  const rMes = Math.pow(1 + rAnual, 1 / 12) - 1;
+  let saldo = p0;
+  for (let m = 1; m <= meses; m++) {
+    saldo = saldo * (1 + rMes) + pm;
+  }
+  const colocado = p0 + pm * meses;
+  const ganhoReal = saldo - colocado;
+  return {
+    erro: '', meses, colocado, saldo, ganhoReal,
+    rendaMensal4Pct: (saldo * 0.04) / 12,
+    rendaMensal35Pct: (saldo * 0.035) / 12,
+  };
+}
+
+// Exporta e valida backup JSON das compras do usuário (sem HTML e descartando entradas corrompidas).
+function serializarBackupCompras(compras) {
+  return JSON.stringify({ versao: 1, exportadoEm: new Date().toISOString().slice(0, 10), compras: (compras || []).map(compraValida).filter(Boolean) }, null, 2);
+}
+
+const MIX_TOKENS = ['--serie', '--cdi', '--amber', '--purple', '--sky'];
+function renderCarteiraMix() {
+  const box = document.getElementById('carteiraMix');
+  if (!box) return;
+  const entradas = Object.entries(carteira.porAtivo || {}).map(([ativo, a]) => ({
+    ativo,
+    nome: ativo === 'CUSTOM' ? (nomeCsv() || 'Arquivo CSV') : tituloAtivo(ativo),
+    valor: a.cotas * a.precos[a.precos.length - 1],
+    precoMedio: a.precoMedio,
+    decimals: serieDoAtivo(ativo).decimals,
+  })).filter(x => x.valor > 0).sort((a, b) => b.valor - a.valor);
+  const total = entradas.reduce((s, x) => s + x.valor, 0);
+  box.hidden = !(total > 0);
+  if (!total) return;
+  const bar = document.getElementById('carteiraMixBar');
+  const list = document.getElementById('carteiraMixList');
+  bar.replaceChildren(...entradas.map((x, idx) => {
+    const seg = document.createElement('div');
+    seg.style.width = `${(x.valor / total) * 100}%`;
+    seg.style.background = `var(${MIX_TOKENS[idx % MIX_TOKENS.length]})`;
+    return seg;
+  }));
+  list.replaceChildren(...entradas.map((x, idx) => {
+    const row = document.createElement('div');
+    row.className = 'carteira-mix-row';
+    const left = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = 'legend-dot';
+    dot.style.background = `var(${MIX_TOKENS[idx % MIX_TOKENS.length]})`;
+    left.append(dot, document.createTextNode(x.nome));
+    const right = document.createElement('span');
+    right.textContent = `${((x.valor / total) * 100).toFixed(1).replace('.', ',')}% · ${fmtBRL(x.valor, 2)}`;
+    row.append(left, right);
+    return row;
+  }));
+}
+
+function atualizarSomaMetas() {
+  const soma = ['planoMetaRf', 'planoMetaBr', 'planoMetaUs', 'planoMetaOuro', 'planoMetaBtc']
+    .reduce((s, id) => s + (numeroBr(document.getElementById(id).value) || 0), 0);
+  const el = document.getElementById('planoSoma');
+  const ok = Math.abs(soma - 100) <= 0.01;
+  el.className = 'plano-soma ' + (ok ? 'ok' : 'warn');
+  el.textContent = ok
+    ? 'Soma das metas: 100% (pronto para calcular)'
+    : `Soma das metas: ${soma.toFixed(1).replace('.', ',')}% (ajuste para fechar em 100%)`;
+}
+
+function preencherAtualDeMeuAporte() {
+  const mapa = { BOVA11: 'planoAtualBr', IVVB11: 'planoAtualUs', GOLD11: 'planoAtualOuro', BTCBRL: 'planoAtualBtc', B5P211: 'planoAtualRf' };
+  const totais = { planoAtualRf: 0, planoAtualBr: 0, planoAtualUs: 0, planoAtualOuro: 0, planoAtualBtc: 0 };
+  let usados = 0;
+  for (const [ativo, a] of Object.entries(carteira.porAtivo || {})) {
+    const campo = mapa[ativo];
+    if (campo) {
+      totais[campo] += a.cotas * a.precos[a.precos.length - 1];
+      usados += 1;
+    }
+  }
+  if (usados) {
+    Object.entries(totais).forEach(([id, v]) => {
+      if (id === 'planoAtualRf' && v === 0) return;
+      document.getElementById(id).value = textoNumero(Math.round(v * 100) / 100);
+    });
+  }
+  return usados;
+}
+
+function mostrarPlanoAporte() {
+  const num = id => numeroBr(document.getElementById(id).value) || 0;
+  const classes = [
+    { id: 'rf', nome: 'Renda Fixa / CDI', atual: num('planoAtualRf'), metaPct: num('planoMetaRf') },
+    { id: 'br', nome: 'Ações Brasil (BOVA11)', atual: num('planoAtualBr'), metaPct: num('planoMetaBr') },
+    { id: 'us', nome: 'Ações EUA (IVVB11)', atual: num('planoAtualUs'), metaPct: num('planoMetaUs') },
+    { id: 'ouro', nome: 'Ouro (GOLD11)', atual: num('planoAtualOuro'), metaPct: num('planoMetaOuro') },
+    { id: 'btc', nome: 'Bitcoin (BTCBRL)', atual: num('planoAtualBtc'), metaPct: num('planoMetaBtc') },
+  ];
+  const res = calcularRebalanceamentoAporte({ aporte: num('planoAporte'), classes });
+  const saida = document.getElementById('planoResultado');
+  if (res.erro) {
+    saida.replaceChildren(Object.assign(document.createElement('p'), { textContent: res.erro }));
+    return;
+  }
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  ['Classe', 'Atual', 'Meta', 'Aporte', 'Depois'].forEach(txt => {
+    const th = document.createElement('th');
+    th.textContent = txt;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  const tbody = document.createElement('tbody');
+  res.linhas.forEach(l => {
+    const tr = document.createElement('tr');
+    const c1 = document.createElement('td'); c1.textContent = l.nome;
+    const c2 = document.createElement('td'); c2.textContent = `${fmtBRL(l.atual, 0)} (${l.atualPct.toFixed(1).replace('.', ',')}%)`;
+    const c3 = document.createElement('td'); c3.textContent = `${l.metaPct.toFixed(0)}%`;
+    const c4 = document.createElement('td'); c4.appendChild(Object.assign(document.createElement('strong'), { textContent: fmtBRL(l.aportar, 2) }));
+    const c5 = document.createElement('td'); c5.textContent = `${l.depoisPct.toFixed(1).replace('.', ',')}%`;
+    tr.append(c1, c2, c3, c4, c5);
+    tbody.appendChild(tr);
+  });
+  table.append(thead, tbody);
+  const pTotal = document.createElement('p');
+  pTotal.textContent = `Patrimônio simulado: de ${fmtBRL(res.totalAtual, 2)} para ${fmtBRL(res.totalDepois, 2)} com aporte de ${fmtBRL(res.aporte, 2)}, sem vender nenhum ativo.`;
+  const riscoPct = 100 - (classes[0].metaPct || 0);
+  const nodes = [table, pTotal];
+  if (typeof state.ultimoLimiteRisco === 'number' && riscoPct > state.ultimoLimiteRisco) {
+    const aviso = document.createElement('p');
+    aviso.className = 'plano-soma warn';
+    aviso.textContent = `Atenção: sua meta soma ${riscoPct.toFixed(0)}% fora da Renda Fixa, acima do maior limite (${state.ultimoLimiteRisco}%) calculado há pouco em “Quanto posso arriscar?”.`;
+    nodes.push(aviso);
+  }
+  saida.replaceChildren(...nodes);
+}
+
+function mostrarMetaPatrimonial() {
+  const num = id => numeroBr(document.getElementById(id).value) || 0;
+  const res = simularMetaPatrimonial({
+    inicial: num('metaInicial'), mensal: num('metaMensal'),
+    anos: num('metaAnos'), taxaRealAnual: num('metaTaxaReal'),
+  });
+  const saida = document.getElementById('metaResultado');
+  if (res.erro) {
+    saida.replaceChildren(Object.assign(document.createElement('p'), { textContent: res.erro }));
+    return;
+  }
+  const table = document.createElement('table');
+  const tbody = document.createElement('tbody');
+  [
+    ['Total colocado do bolso', fmtBRL(res.colocado, 2)],
+    ['Ganho real (acima da inflação)', fmtBRL(res.ganhoReal, 2)],
+    ['Patrimônio estimado (em reais de hoje)', fmtBRL(res.saldo, 2)],
+    ['Renda mensal estimada (retirada de 4% a.a.)', `${fmtBRL(res.rendaMensal4Pct, 2)} / mês`],
+    ['Renda mensal mais conservadora (3,5% a.a.)', `${fmtBRL(res.rendaMensal35Pct, 2)} / mês`],
+  ].forEach(([k, v]) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = k;
+    const td2 = document.createElement('td'); td2.appendChild(Object.assign(document.createElement('strong'), { textContent: v }));
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const nota = document.createElement('p');
+  nota.appendChild(Object.assign(document.createElement('small'), {
+    textContent: 'Conta antes do imposto de renda e com taxa real constante. Na prática, juros e retornos variam ano a ano.'
+  }));
+  saida.replaceChildren(table, nota);
+}
+
+function carregarChecklistPlano() {
+  let salvo = {};
+  try { salvo = JSON.parse(localStorage.getItem('dinero_checklist_plano') || '{}') || {}; } catch (_) {}
+  const caixas = Array.from(document.querySelectorAll('#planoChecks input[data-check]'));
+  caixas.forEach(cb => { cb.checked = Boolean(salvo[cb.dataset.check]); });
+  const atualizar = () => {
+    const feitos = caixas.filter(c => c.checked).length;
+    const obj = {};
+    caixas.forEach(c => { obj[c.dataset.check] = c.checked; });
+    try { localStorage.setItem('dinero_checklist_plano', JSON.stringify(obj)); } catch (_) {}
+    const status = document.getElementById('planoCheckStatus');
+    const basicoOk = obj.divida && obj.reserva;
+    status.textContent = `${feitos} de ${caixas.length} conferidos${!basicoOk ? ' · Dica: dívidas caras e reserva de emergência vêm antes de buscar risco.' : ' · Base segura conferida.'}`;
+  };
+  caixas.forEach(cb => cb.addEventListener('change', atualizar));
+  atualizar();
+}
+
+const planoDialog = document.getElementById('planoDialog');
+document.getElementById('planoBtn').addEventListener('click', () => {
+  const focus = EMBEDDED_DATA.focus || {};
+  const anosS = Object.keys(focus.selic || {}).sort();
+  const anosI = Object.keys(focus.ipca || {}).sort();
+  const dica = document.querySelector('#metaFocusDica small');
+  if (dica && anosS.length && anosI.length) {
+    const ano = anosS[0];
+    const s = focus.selic[ano], ip = focus.ipca[ano];
+    if (typeof s === 'number' && typeof ip === 'number') {
+      const realBruto = ((1 + s / 100) / (1 + ip / 100) - 1) * 100;
+      dica.textContent = `Referência Focus (${ano}): Selic ${s.toFixed(2).replace('.', ',')}% e IPCA ${ip.toFixed(2).replace('.', ',')}% ≈ ${realBruto.toFixed(1).replace('.', ',')}% real bruto ao ano (antes do IR).`;
+    }
+  }
+  atualizarSomaMetas();
+  planoDialog.showModal();
+});
+document.getElementById('planoFechar').addEventListener('click', () => planoDialog.close());
+document.querySelectorAll('.plano-meta').forEach(el => el.addEventListener('input', atualizarSomaMetas));
+document.querySelectorAll('.plano-preset').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const vals = btn.dataset.preset.split(',');
+    ['planoMetaRf', 'planoMetaBr', 'planoMetaUs', 'planoMetaOuro', 'planoMetaBtc'].forEach((id, i) => {
+      document.getElementById(id).value = vals[i];
+    });
+    atualizarSomaMetas();
+  });
+});
+document.getElementById('puxarCarteiraBtn').addEventListener('click', () => {
+  const qtd = preencherAtualDeMeuAporte();
+  const saida = document.getElementById('planoResultado');
+  saida.replaceChildren(Object.assign(document.createElement('p'), {
+    textContent: qtd
+      ? `Valores atuais de ${qtd} ativo(s) puxados da aba Meu Aporte. Confira sua Renda Fixa / CDI e clique em calcular.`
+      : 'Ainda não há compras compatíveis (BOVA11, IVVB11, GOLD11, BTCBRL ou B5P211) salvas em Meu Aporte.'
+  }));
+});
+document.getElementById('planoForm').addEventListener('submit', e => {
+  e.preventDefault();
+  mostrarPlanoAporte();
+  document.getElementById('planoResultado').scrollIntoView({ block: 'nearest' });
+});
+document.getElementById('metaForm').addEventListener('submit', e => {
+  e.preventDefault();
+  mostrarMetaPatrimonial();
+  document.getElementById('metaResultado').scrollIntoView({ block: 'nearest' });
+});
+document.getElementById('abrirPlanoComAporteBtn').addEventListener('click', () => {
+  preencherAtualDeMeuAporte();
+  document.getElementById('planoBtn').click();
+});
+document.getElementById('exportComprasBtn').addEventListener('click', () => {
+  const note = document.getElementById('apNote');
+  if (!state.compras.length) {
+    note.textContent = 'Adicione pelo menos uma compra antes de salvar o backup.';
+    return;
+  }
+  const blob = new Blob([serializarBackupCompras(state.compras)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dinero-minha-carteira-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  note.textContent = `Backup salvo com ${state.compras.length} compra(s). Guarde o arquivo JSON em local seguro.`;
+});
+document.getElementById('importComprasBtn').addEventListener('click', () => {
+  document.getElementById('importComprasInput').click();
+});
+document.getElementById('importComprasInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  const texto = await file.text();
+  const lidas = comprasSalvas(texto);
+  const note = document.getElementById('apNote');
+  if (!lidas.length) {
+    note.textContent = 'Não encontrei compras válidas neste arquivo JSON.';
+    return;
+  }
+  state.compras = lidas;
+  guardarCompras();
+  computeAporteMetrics();
+  renderAll();
+  note.textContent = `Backup restaurado: ${lidas.length} compra(s) carregadas.`;
+});
+
+// Tabela oficial do IOF regressivo em renda fixa (Decreto 6.306/2007, art. 32): 96% no 1º dia até 0% no 30º dia.
+const IOF_TABELA = [0, 96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3];
+function aliquotaIofRegressivo(diasCorridos) {
+  const d = Math.floor(Number(diasCorridos) || 0);
+  if (d <= 0) return 0.96;
+  if (d >= 30) return 0;
+  return IOF_TABELA[d] / 100;
+}
+
+// Simula imposto de venda/resgate pelas regras brasileiras (DARF 6015 bolsa, DARF 1897 cripto ADE Codar 16/2026, IOF+IR RF).
+function simularVendaDarf({ tipo, totalVendido, lucro, prejuizoAnterior = 0, dias = 30 }) {
+  const vendas = Math.max(0, Number(totalVendido) || 0);
+  const ganho = Number(lucro) || 0;
+  const prej = Math.max(0, Number(prejuizoAnterior) || 0);
+  if (tipo === 'rf') {
+    if (ganho <= 0) return { iof: 0, ir: 0, impostoTotal: 0, liquidoGanho: ganho, codigoDarf: null, resumo: 'Sem rendimento tributável no resgate.' };
+    const d = Math.max(1, Math.floor(Number(dias) || 1));
+    const aliqIof = aliquotaIofRegressivo(d);
+    const iof = ganho * aliqIof;
+    const baseIr = Math.max(0, ganho - iof);
+    const aliqIr = aliquotaRendaFixa(d);
+    const ir = baseIr * aliqIr;
+    return {
+      iof, ir, impostoTotal: iof + ir, liquidoGanho: ganho - iof - ir, codigoDarf: null,
+      resumo: `Retido na fonte (não gera DARF). IOF de ${(aliqIof * 100).toFixed(0)}% + IR de ${(aliqIr * 100).toFixed(1).replace('.', ',')}% sobre o que sobra após o IOF.`,
+    };
+  }
+  if (ganho <= 0) {
+    const novoPrej = tipo === 'cripto' ? 0 : prej + Math.abs(ganho);
+    return {
+      iof: 0, ir: 0, impostoTotal: 0, liquidoGanho: ganho, codigoDarf: null, prejuizoRestante: novoPrej,
+      resumo: tipo === 'cripto'
+        ? 'Sem imposto em operação com prejuízo. Em cripto (ganho de capital), prejuízos não compensam lucros futuros de bolsa.'
+        : `Sem imposto. O prejuízo pode ser compensado em lucros futuros da mesma modalidade (saldo acumulado estimado: ${fmtBRL(novoPrej, 2)}).`,
+    };
+  }
+  if (tipo === 'acao' && vendas <= 20000) {
+    return {
+      iof: 0, ir: 0, impostoTotal: 0, liquidoGanho: ganho, codigoDarf: null, prejuizoRestante: prej,
+      resumo: 'Isento de IR: vendas de ações à vista no mês ficaram até R$ 20.000,00 (sem consumir prejuízo acumulado).',
+    };
+  }
+  if (tipo === 'cripto') {
+    if (vendas <= 35000) {
+      return {
+        iof: 0, ir: 0, impostoTotal: 0, liquidoGanho: ganho, codigoDarf: null,
+        resumo: 'Isento de IR: alienações totais de criptoativos em corretora nacional ficaram até R$ 35.000,00 no mês.',
+      };
+    }
+    const ir = ganho * 0.15;
+    return {
+      iof: 0, ir, impostoTotal: ir, liquidoGanho: ganho - ir, codigoDarf: '1897',
+      acumulaMinimo: ir > 0 && ir < 10,
+      resumo: ir < 10
+        ? 'DARF código 1897 (criptoativos, ADE Codar 16/2026) abaixo de R$ 10,00: acumule com os próximos meses até atingir o mínimo.'
+        : 'Pagar via DARF código 1897 (criptoativos, ADE Codar 16/2026) até o último dia útil do mês seguinte. Alíquota de 15% para ganhos até R$ 5 milhões.',
+    };
+  }
+  // Ações > 20k ou ETF de Renda Variável (sem isenção)
+  const base = Math.max(0, ganho - prej);
+  const prejRestante = Math.max(0, prej - ganho);
+  const ir = base * 0.15;
+  return {
+    iof: 0, ir, impostoTotal: ir, liquidoGanho: ganho - ir, codigoDarf: ir > 0 ? '6015' : null,
+    prejuizoRestante: prejRestante, acumulaMinimo: ir > 0 && ir < 10,
+    resumo: ir === 0
+      ? `Imposto zerado pela compensação de prejuízo anterior (saldo restante: ${fmtBRL(prejRestante, 2)}).`
+      : ir < 10
+        ? 'DARF código 6015 abaixo de R$ 10,00: não é emitido sozinho; some ao imposto dos meses seguintes até alcançar R$ 10,00.'
+        : 'Pagar via DARF código 6015 (operações comuns em bolsa, 15%) até o último dia útil do mês seguinte.',
+  };
+}
+
+// Exporta extrato CSV (padrão Excel Brasil: separador ';' e vírgula decimal) útil para conferência de IR anual.
+function serializarExtratoComprasCsv(compras, calc) {
+  const numCsv = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '');
+  const header = 'Ativo;Data;Valor_Investido_BRL;Preco_Unitario_BRL;Cotas;Valor_Atual_BRL;Preco_Medio_Ativo_BRL';
+  const rows = (compras || []).map((c, i) => {
+    const l = calc?.linhas?.[i];
+    if (!l || l.motivo) return null;
+    const ativoInfo = calc.porAtivo?.[c.asset];
+    const cotas = l.preco > 0 ? c.amount / l.preco : 0;
+    return [
+      c.asset === 'CUSTOM' ? (c.csv || 'CSV') : c.asset,
+      c.date,
+      numCsv(c.amount, 2),
+      numCsv(l.preco, 4),
+      numCsv(cotas, 6),
+      numCsv(l.vale, 2),
+      numCsv(ativoInfo ? ativoInfo.precoMedio : l.preco, 4),
+    ].join(';');
+  }).filter(Boolean);
+  return '\uFEFF' + [header, ...rows].join('\n');
+}
+
+function atualizarCampoDarf() {
+  const tipo = document.getElementById('darfTipo').value;
+  const lbl = document.getElementById('darfExtraLabel');
+  const inp = document.getElementById('darfExtra');
+  const eraDias = inp.dataset.unidade === 'dias';  // dias da renda fixa não podem virar reais de prejuízo
+  inp.dataset.unidade = tipo === 'rf' ? 'dias' : 'reais';
+  if (tipo === 'rf') {
+    lbl.firstChild.textContent = 'Dias corridos aplicados (para IOF e IR) ';
+    inp.value = '30';
+  } else if (tipo === 'cripto') {
+    lbl.firstChild.textContent = 'Prejuízo anterior (não compensa em cripto) ';
+    inp.value = '0';
+  } else {
+    lbl.firstChild.textContent = 'Prejuízo acumulado de meses anteriores (R$) ';
+    if (eraDias) inp.value = '0';
+  }
+}
+
+document.getElementById('darfTipo').addEventListener('change', atualizarCampoDarf);
+document.getElementById('darfForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const tipo = document.getElementById('darfTipo').value;
+  const num = id => numeroBr(document.getElementById(id).value) || 0;
+  const extra = num('darfExtra');
+  const res = simularVendaDarf({
+    tipo,
+    totalVendido: num('darfVendido'),
+    lucro: numeroComSinal(document.getElementById('darfLucro').value) || 0,
+    prejuizoAnterior: tipo === 'rf' ? 0 : extra,
+    dias: tipo === 'rf' ? extra : 30,
+  });
+  const saida = document.getElementById('darfResultado');
+  const table = document.createElement('table');
+  const tbody = document.createElement('tbody');
+  const linhas = [
+    ['IOF estimado', fmtBRL(res.iof, 2)],
+    ['IR estimado', fmtBRL(res.ir, 2)],
+    ['Imposto total', fmtBRL(res.impostoTotal, 2)],
+    ['Ganho líquido após imposto', fmtBRL(res.liquidoGanho, 2)],
+    ['Recolhimento', res.codigoDarf ? `DARF código ${res.codigoDarf}` : (tipo === 'rf' ? 'Retido na fonte' : 'Isento / sem DARF')],
+  ];
+  linhas.forEach(([k, v]) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = k;
+    const td2 = document.createElement('td'); td2.appendChild(Object.assign(document.createElement('strong'), { textContent: v }));
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const p = document.createElement('p');
+  p.appendChild(Object.assign(document.createElement('small'), { textContent: res.resumo }));
+  saida.replaceChildren(table, p);
+  saida.scrollIntoView({ block: 'nearest' });
+});
+
+document.getElementById('exportComprasCsvBtn').addEventListener('click', () => {
+  const note = document.getElementById('apNote');
+  if (!state.compras.length || !carteira.total) {
+    note.textContent = 'Adicione pelo menos uma compra válida antes de baixar o extrato CSV.';
+    return;
+  }
+  const blob = new Blob([serializarExtratoComprasCsv(state.compras, carteira)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dinero-extrato-carteira-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  note.textContent = 'Extrato CSV salvo no padrão Excel Brasil (com preço médio por ativo para conferência do IR).';
+});
+
+
+// Calculadora de Reserva de Emergência para iniciantes (6 ou 12 meses de gastos essenciais).
+function calcularReservaEmergencia({ gastoMensal, mesesAlvo = 6, atual = 0, aporteMensal = 0, cdiDia = 0 }) {
+  const gasto = Math.max(0, Number(gastoMensal) || 0);
+  const alvoMeses = Math.max(1, Math.round(Number(mesesAlvo) || 6));
+  const jaTem = Math.max(0, Number(atual) || 0);
+  const mensal = Math.max(0, Number(aporteMensal) || 0);
+  const meta = gasto * alvoMeses;
+  const falta = Math.max(0, meta - jaTem);
+  if (falta <= 0) {
+    return { meta, falta: 0, mesesSemJuros: 0, mesesComCdi: 0, progressoPct: 100 };
+  }
+  const mesesSemJuros = mensal > 0 ? Math.ceil(falta / mensal) : null;
+  const taxaMesBruta = cdiDia > 0 ? Math.pow(1 + cdiDia, 21) - 1 : 0;
+  // Usa alíquota média conservadora de 20% de IR durante o acúmulo de curto prazo
+  const taxaMesLiq = taxaMesBruta * 0.80;
+  let saldo = jaTem, mesesComCdi = 0;
+  if (mensal > 0 || (saldo > 0 && taxaMesLiq > 0)) {
+    while (saldo < meta && mesesComCdi < 600) {
+      saldo = saldo * (1 + taxaMesLiq) + mensal;
+      mesesComCdi += 1;
+    }
+  } else {
+    mesesComCdi = null;
+  }
+  return {
+    meta, falta, mesesSemJuros,
+    mesesComCdi: mesesComCdi === 600 && saldo < meta ? null : mesesComCdi,
+    progressoPct: meta > 0 ? Math.min(100, (jaTem / meta) * 100) : 0,
+  };
+}
+
+// Compara Poupança (regra legal Lei 12.703/2012: 0,5% a.m. se Selic > 8,5% a.a., senão 70% da Selic; sem IR) vs 100% do CDI líquido de IR.
+// `trMes` é a Taxa Referencial em % ao mês; o Banco Central a compõe com o juro da poupança.
+function compararPoupancaCdi({ inicial = 0, mensal = 0, meses = 12, cdiDia = 0, trMes = 0 }) {
+  const p0 = Math.max(0, Number(inicial) || 0);
+  const pm = Math.max(0, Number(mensal) || 0);
+  const n = Math.max(1, Math.round(Number(meses) || 12));
+  const cdiAnual = Math.pow(1 + Math.max(0, Number(cdiDia) || 0), 252) - 1;
+  const jurosPoup = cdiAnual > 0.085 ? 0.005 : Math.pow(1 + cdiAnual * 0.70, 1 / 12) - 1;
+  const poupMes = (1 + jurosPoup) * (1 + Math.max(0, Number(trMes) || 0) / 100) - 1;
+  let saldoPoup = p0;
+  for (let m = 1; m <= n; m++) {
+    // Depósito no começo do mês, como no lado do CDI: os dois rendem pelo mesmo prazo.
+    saldoPoup = (saldoPoup + (m > 1 ? pm : 0)) * (1 + poupMes);
+  }
+  const colocado = p0 + pm * Math.max(0, n - 1);
+  // 100% CDI líquido usando a mesma matemática regressiva de IR por aporte de compararRendaFixa
+  const diasPorMes = 365 / 12;
+  const cdiMes = Math.pow(1 + Math.max(0, Number(cdiDia) || 0), 252 / 12) - 1;
+  let saldoCdiLiq = 0;
+  const aportes = [{ valor: p0, meses: n }];
+  for (let m = 2; m <= n; m++) if (pm > 0) aportes.push({ valor: pm, meses: n - m + 1 });
+  aportes.forEach(a => {
+    const bruto = a.valor * Math.pow(1 + cdiMes, a.meses);
+    const lucro = Math.max(0, bruto - a.valor);
+    const aliq = aliquotaRendaFixa(Math.round(a.meses * diasPorMes));
+    saldoCdiLiq += bruto - lucro * aliq;
+  });
+  return {
+    colocado,
+    poupanca: saldoPoup,
+    ganhoPoupanca: saldoPoup - colocado,
+    cdiLiquido: saldoCdiLiq,
+    ganhoCdiLiquido: saldoCdiLiq - colocado,
+    diferenca: saldoCdiLiq - saldoPoup,
+    regraPoupanca: cdiAnual > 0.085 ? '0,5% ao mês + TR, isenta de IR' : '70% da Selic + TR, isenta de IR',
+  };
+}
+
+const inicioDialog = document.getElementById('inicioDialog');
+document.getElementById('inicioBtn').addEventListener('click', () => inicioDialog.showModal());
+document.getElementById('inicioFechar').addEventListener('click', () => inicioDialog.close());
+document.getElementById('inicioIrRenda').addEventListener('click', () => { inicioDialog.close(); document.getElementById('rendaBtn').click(); });
+document.getElementById('inicioIrPerfil').addEventListener('click', () => { inicioDialog.close(); document.getElementById('perfilBtn').click(); });
+document.getElementById('inicioIrPlano').addEventListener('click', () => { inicioDialog.close(); document.getElementById('planoBtn').click(); });
+
+document.getElementById('reservaForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const num = id => numeroBr(document.getElementById(id).value) || 0;
+  const r = calcularReservaEmergencia({
+    gastoMensal: num('resGasto'),
+    mesesAlvo: Number(document.getElementById('resPerfil').value),
+    atual: num('resAtual'),
+    aporteMensal: num('resMensal'),
+    cdiDia: selicDiariaAtual(),
+  });
+  const saida = document.getElementById('reservaResultado');
+  const table = document.createElement('table');
+  const tbody = document.createElement('tbody');
+  const linhas = [
+    ['Meta da reserva de emergência', fmtBRL(r.meta, 2)],
+    ['Falta juntar', fmtBRL(r.falta, 2)],
+    ['Progresso atual', `${r.progressoPct.toFixed(1).replace('.', ',')}%`],
+    ['Prazo estimado rendendo ~100% CDI', r.falta === 0 ? 'Meta concluída' : (r.mesesComCdi != null ? `${r.mesesComCdi} ${r.mesesComCdi === 1 ? 'mês' : 'meses'}` : 'Aumente o valor mensal')],
+    ['Se ficasse parado sem render', r.falta === 0 ? 'Meta concluída' : (r.mesesSemJuros != null ? `${r.mesesSemJuros} ${r.mesesSemJuros === 1 ? 'mês' : 'meses'}` : '—')],
+  ];
+  linhas.forEach(([k, v]) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = k;
+    const td2 = document.createElement('td'); td2.appendChild(Object.assign(document.createElement('strong'), { textContent: v }));
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const nota = document.createElement('p');
+  nota.appendChild(Object.assign(document.createElement('small'), {
+    textContent: 'Dica: a reserva prioriza segurança e resgate imediato (liquidez diária). Evite resgatar antes de 30 dias corridos para não pagar IOF sobre o rendimento.'
+  }));
+  saida.replaceChildren(table, nota);
+  saida.scrollIntoView({ block: 'nearest' });
+});
+
+document.getElementById('poupancaForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const num = id => numeroBr(document.getElementById(id).value) || 0;
+  const r = compararPoupancaCdi({
+    inicial: num('poupInicial'),
+    mensal: num('poupMensal'),
+    meses: num('poupMeses'),
+    trMes: num('poupTr'),
+    cdiDia: selicDiariaAtual(),
+  });
+  const saida = document.getElementById('poupancaResultado');
+  const table = document.createElement('table');
+  const tbody = document.createElement('tbody');
+  [
+    ['Total guardado do bolso', fmtBRL(r.colocado, 2)],
+    ['Na Poupança (sem IR)', `${fmtBRL(r.poupanca, 2)} (+${fmtBRL(r.ganhoPoupanca, 2)})`],
+    ['Em 100% do CDI (já descontando IR)', `${fmtBRL(r.cdiLiquido, 2)} (+${fmtBRL(r.ganhoCdiLiquido, 2)})`],
+    ['Diferença a favor do CDI líquido', `${r.diferenca >= 0 ? '+' : '-'}${fmtBRL(Math.abs(r.diferenca), 2)}`],
+  ].forEach(([k, v]) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = k;
+    const td2 = document.createElement('td'); td2.appendChild(Object.assign(document.createElement('strong'), { textContent: v }));
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const nota = document.createElement('p');
+  nota.appendChild(Object.assign(document.createElement('small'), {
+    textContent: `Regra da poupança usada: ${r.regraPoupanca}. A TR muda todo mês; a conta repete a que você informou. O lado do CDI já desconta o IR regressivo de cada depósito, com a Selic atual do painel.`
+  }));
+  saida.replaceChildren(table, nota);
+  saida.scrollIntoView({ block: 'nearest' });
+});
+
+carregarChecklistPlano();
 
 window.addEventListener('load', () => {
   try {
