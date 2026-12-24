@@ -230,10 +230,26 @@ class TestEntendimento(unittest.TestCase):
             self.assertNotIn("metade", texto)
         self.assertEqual(r[4], "")
 
+    def test_metade_sem_investir_e_explicada(self) -> None:
+        r = _rodar_js(["constancia", "fraseConstancia", "avisoPassado"], """
+            const cdi = Array(101).fill(100), eq = cdi.map((v, i) => i < 60 ? 100 : 105), pos = cdi.map((v, i) => i < 55 ? 0 : 0.5);
+            const c = constancia(eq, cdi, pos), d = constancia(eq, cdi, pos.map(() => 0.5));
+            return [c.investiu, d.investiu, fraseConstancia(c).texto, avisoPassado(31, 25, c), fraseConstancia(d).texto, avisoPassado(31, 25, d)];""")
+        self.assertEqual(r[:2], [[False, True], [True, True]])
+        self.assertIn("Na primeira metade, ela não investiu no ativo.", r[2])
+        self.assertIn("a vantagem veio só da segunda metade do período: na primeira, ela não investiu no ativo.", r[3])
+        self.assertNotIn("não investiu", r[4] + r[5])
+
+    def test_arquivo_do_usuario_fala_em_barras(self) -> None:
+        r = _rodar_js(["fraseConstancia"], "return fraseConstancia({metades: [1, 2], semMelhores: 0.3}, true).texto;")
+        self.assertIn("Se nas 5 melhores barras tivesse", r)
+
     def test_queda_diz_se_ja_voltou_ao_topo(self) -> None:
         r = _rodar_js(["dataBr", "quandoVoltou"], """const d = ['2025-01-01', '2025-01-02', '2025-01-03'];
             return [quandoVoltou([0, -5, 0], d), quandoVoltou([0, -5, -1], d), quandoVoltou([0, 0, 0], d)];""")
         self.assertEqual(r, [" Voltou ao ponto mais alto em 03/01/2025.", " Ainda não voltou ao ponto mais alto.", ""])
+        barra = _rodar_js(["dataBr", "quandoVoltou"], "return quandoVoltou([0, -5, 0], ['1', '2', '3']);")
+        self.assertEqual(barra, " Voltou ao ponto mais alto na barra 3.")
 
     def test_opcoes_avancadas_ficam_recolhidas(self) -> None:
         extras = re.search(r'(?s)<details class="mais-camadas".*?</details>', HTML).group(0)
