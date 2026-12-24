@@ -278,6 +278,30 @@ class TestGraficos(unittest.TestCase):
         self.assertEqual(r, ["Em 07/11/2026: 30% investido", "Em 15/10/2025: 5,63% abaixo do ponto mais alto",
                              "Em 15/10/2025: no ponto mais alto", "Em 15/10/2025: no ponto mais alto", "Na barra 17: 100% investido"])
 
+    def test_linhas_sem_pontas_falsas(self) -> None:
+        corpo = re.search(r"(?ms)^function drawLine\(.*?^\}$", HTML).group(0)
+        self.assertIn("ctx.lineJoin = 'round';", corpo)
+
+    def test_niveis_de_risco_tem_nome_quando_cabem(self) -> None:
+        r = _rodar_js(["cabemRotulos"], "return [cabemRotulos([40, 80, 120, 160], 14), cabemRotulos([40, 48, 56, 64], 14), cabemRotulos([90], 14)];")
+        self.assertEqual(r, [True, False, True])
+
+    def test_marca_do_eixo_da_lugar_ao_preco_atual(self) -> None:
+        corpo = re.search(r"(?ms)^function drawGridY\(.*?^\}$", HTML).group(0)
+        self.assertIn("Math.abs(y - livre) >= 16", corpo)
+        principal = re.search(r"(?ms)^function renderMainPane\(.*?^\}$", HTML).group(0)
+        self.assertIn("ultimo >= minP && ultimo <= maxP", principal)
+
+    def test_etiqueta_da_compra_fica_fora_da_area_dos_precos(self) -> None:
+        principal = re.search(r"(?ms)^function renderMainPane\(.*?^\}$", HTML).group(0)
+        self.assertNotIn("PAD_T + 22", principal)
+        self.assertGreater(principal.index("Sua compra"), principal.index("drawDatas("))
+
+    def test_fundo_azul_segue_o_que_o_tutorial_promete(self) -> None:
+        self.assertIn("quanto mais forte, maior a parte em risco", HTML)
+        principal = re.search(r"(?ms)^function renderMainPane\(.*?^\}$", HTML).group(0)
+        self.assertIn("ctx.globalAlpha = 0.08 + pos[start + i] * 0.16;", principal)
+
     def test_legenda_repete_o_tracejado_do_grafico(self) -> None:
         for token in ("cdi", "muted"):
             self.assertIn(f'<span class="legend-dot tracejada" style="color:var(--{token})">', HTML)

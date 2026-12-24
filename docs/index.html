@@ -171,6 +171,7 @@ select:hover, .btn:hover, .mini-btn:hover, .pill:hover { border-color: var(--acc
 .hud-item strong { font-weight: 600; }
 .hud-up { color: var(--bull); }
 .hud-dn { color: var(--bear); }
+.pane-wrap canvas { width: calc(100% - 2 * var(--e2)); margin: 0 var(--e2); }
 .pane-main canvas { height: 390px; }
 .pane-eq canvas { height: 220px; }
 .pane-alloc canvas { height: 170px; }
@@ -363,6 +364,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
   .chart-controls.camadas > span { display: none; }
   .pill, .mini-btn { min-height: 44px; }
   .pill { flex: none; }
+  .pane-wrap canvas { width: 100%; margin: 0; }
   .pane-main canvas { height: clamp(290px, 46vh, 380px); }
   .tab-panel { padding: var(--e4) var(--e3); }
 }
@@ -1936,7 +1938,7 @@ function renderBrazilianPortfolios() {
 }
 
 // ── Canvas Rendering Engine ────────────────────────────────────────
-const PAD_L = 12, PAD_R = 70, PAD_T = 28, PAD_B = 24;
+const PAD_L = 12, PAD_R = 70, PAD_T = 22, PAD_B = 24;
 
 function chartPlotWidth(width) {
   return Math.max(Math.floor(width) - PAD_L - PAD_R, 1);
@@ -1968,6 +1970,11 @@ function marcasEixo(menor, maior, quantas) {
   return { valores, passo };
 }
 
+function cabemRotulos(ys, altura) {
+  const o = [...ys].sort((a, b) => a - b);
+  return o.every((y, i) => i === 0 || y - o[i - 1] >= altura);
+}
+
 function casasDoPasso(passo) {
   return Math.max(0, -Math.floor(Math.log10(passo) + 1e-9));
 }
@@ -1988,7 +1995,7 @@ function faixasDeDias(dias, largura, escala, investido) {
   return faixas;
 }
 
-function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
+function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5, livre = -Infinity) {
   const plotW = chartPlotWidth(w);
   const plotH = h - PAD_T - PAD_B;
   ctx.strokeStyle = cor('grade');
@@ -2004,7 +2011,7 @@ function drawGridY(ctx, w, h, minV, maxV, fmtFn, ticks = 5) {
     ctx.moveTo(PAD_L, y);
     ctx.lineTo(PAD_L + plotW, y);
     ctx.stroke();
-    ctx.fillText(fmtFn(val, passo), PAD_L + plotW + 6, y);
+    if (Math.abs(y - livre) >= 16) ctx.fillText(fmtFn(val, passo), PAD_L + plotW + 6, y);
   }
 }
 
@@ -2057,6 +2064,7 @@ function drawLine(ctx, arr, start, end, plotW, plotH, minV, maxV, color, width =
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
   if (dash.length) ctx.setLineDash(dash);
   ctx.beginPath();
   let started = false;
@@ -2091,7 +2099,8 @@ function renderMainPane() {
 
   const yOf = (p) => PAD_T + ((maxP - p) / Math.max(maxP - minP, 1e-12)) * plotH;
 
-  drawGridY(ctx, w, h, minP, maxP, v => precoTela(v, decimals), 5);
+  const ultimo = ohlc.c[end - 1], ultimoCabe = ultimo >= minP && ultimo <= maxP;
+  drawGridY(ctx, w, h, minP, maxP, v => precoTela(v, decimals), 5, ultimoCabe ? yOf(ultimo) : undefined);
   ctx.save();
   ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, plotH); ctx.clip();
 
@@ -2193,11 +2202,22 @@ function renderMainPane() {
     ctx.save();
     ctx.setLineDash([5, 4]);
     ctx.lineWidth = 1;
-    for (const { price, color } of levels) {
-      if (price < minP || price > maxP) continue;
+    const visiveis = levels.filter(l => l.price >= minP && l.price <= maxP);
+    const comNome = cabemRotulos(visiveis.map(l => yOf(l.price)), 14);
+    const x0 = PAD_L + plotW * 0.72;
+    ctx.font = `12px ${cor('fonte')}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (const { price, color, label } of visiveis) {
       const y = yOf(price);
       ctx.strokeStyle = color;
-      ctx.beginPath(); ctx.moveTo(PAD_L + plotW * 0.72, y); ctx.lineTo(PAD_L + plotW, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(PAD_L + plotW, y); ctx.stroke();
+      if (!comNome) continue;
+      const larg = ctx.measureText(label).width;
+      ctx.fillStyle = cor('panel');
+      ctx.fillRect(x0 - larg - 8, y - 7, larg + 6, 14);
+      ctx.fillStyle = cor('text');
+      ctx.fillText(label, x0 - 5, y);
     }
     ctx.restore();
     setChartValues(riskLegend, levels, decimals);
@@ -2214,16 +2234,6 @@ function renderMainPane() {
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(ax, PAD_T); ctx.lineTo(ax, h - PAD_B); ctx.stroke();
-      ctx.setLineDash([]);
-      const lbl = `Sua compra ${dataBr(state.myAporte.date)}`;
-      ctx.font = `12px ${cor('fonte')}`;
-      const tw = ctx.measureText(lbl).width + 10;
-      const bx = Math.min(PAD_L + plotW - tw - 2, Math.max(PAD_L + 2, ax + 4));
-      ctx.fillStyle = cor('aviso-bg');
-      ctx.fillRect(bx, PAD_T + 22, tw, 16);
-      ctx.fillStyle = cor('aviso');
-      ctx.textAlign = 'left';
-      ctx.fillText(lbl, bx + 5, PAD_T + 33);
     }
     if (entryP >= minP && entryP <= maxP) {
       const ey = yOf(entryP);
@@ -2236,6 +2246,26 @@ function renderMainPane() {
   }
   ctx.restore();
   drawDatas(ctx, h, plotW, start, end);
+  ctx.textBaseline = 'middle';
+  const compra = state.myAporte;
+  if (compra && compra.active && compra.idx >= start && compra.idx < end) {
+    const lbl = `Sua compra ${dataBr(compra.date)}`;
+    const larg = ctx.measureText(lbl).width + 10;
+    const x = Math.min(PAD_L + plotW - larg, Math.max(PAD_L, PAD_L + (compra.idx - start + 0.5) * step - larg / 2));
+    ctx.fillStyle = cor('aviso-bg');
+    ctx.fillRect(x, PAD_T - 19, larg, 17);
+    ctx.fillStyle = cor('aviso');
+    ctx.textAlign = 'left';
+    ctx.fillText(lbl, x + 5, PAD_T - 10);
+  }
+  if (ultimoCabe) {
+    const y = yOf(ultimo), txt = precoTela(ultimo, decimals);
+    ctx.fillStyle = cor('text');
+    ctx.fillRect(PAD_L + plotW + 2, y - 9, ctx.measureText(txt).width + 8, 18);
+    ctx.fillStyle = cor('panel');
+    ctx.textAlign = 'left';
+    ctx.fillText(txt, PAD_L + plotW + 6, y);
+  }
   drawCrosshair(ctx, h, start, end, plotW);
 }
 
@@ -2330,7 +2360,7 @@ function renderEquityPane() {
   drawGridY(ctx, w, h, minV, maxV, (v, passo) => (v / 1000).toFixed(casasDoPasso(passo / 1000)).replace('.', ',') + ' mil', 4);
   drawLine(ctx, bhEq, start, end, plotW, plotH, minV, maxV, cor('amber'), 1.6);
   drawLine(ctx, cdiEq, start, end, plotW, plotH, minV, maxV, cor('cdi'), 2, [6, 3]);
-  drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, cor('serie'), 2.4);
+  drawLine(ctx, eq, start, end, plotW, plotH, minV, maxV, cor('serie'), 2);
   drawDatas(ctx, h, plotW, start, end);
   drawCrosshair(ctx, h, start, end, plotW);
 
@@ -2366,7 +2396,7 @@ function renderAllocPane() {
   if (state.allocMode === 'alloc') {
     document.getElementById('allocTitle').textContent = 'Quanto estava investido em cada dia';
     document.getElementById('allocLegenda').textContent = legendaAlocacao(state.useCdi);
-    const caixa = cor('cdi') + '4d', risco = cor('serie');
+    const caixa = cor('cdi') + '2e', risco = cor('serie');
     drawGridY(ctx, w, h, 0, 100, v => Math.round(v) + '%', 2);
     ctx.fillStyle = caixa;
     ctx.fillRect(PAD_L, PAD_T, plotW, plotH);
