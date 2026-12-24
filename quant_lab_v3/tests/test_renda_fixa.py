@@ -49,6 +49,14 @@ class TestComparador(unittest.TestCase):
         for m in ("{ valor: 0 }", "{ valor: NaN }", "{ meses: 0 }", "{ cdbPct: NaN }", "{ lciPct: -1 }", "{ cdiDia: 0 }"):
             self.assertIsNone(_comparar(m), m)
 
+    def test_botao_dos_formularios_e_legivel_no_tema_claro(self) -> None:
+        self.assertIn("body.light-theme #rendaForm .btn", TEMPLATE.read_text(encoding="utf-8"))
+
+    def test_avisos_de_prazo_fgc_e_renovacao(self) -> None:
+        trecho = re.search(r'(?s)<dialog id="rendaDialog".*?</dialog>', TEMPLATE.read_text(encoding="utf-8")).group(0)
+        for frase in ("prazo mínimo", "conglomerado", "R$ 1 milhão", "renovação automática", 'max="1000000000"'):
+            self.assertIn(frase, trecho)
+
     def test_texto_cita_a_regra_e_nao_indica_compra(self) -> None:
         trecho = re.search(r'(?s)<dialog id="rendaDialog".*?</dialog>', TEMPLATE.read_text(encoding="utf-8")).group(0).lower()
         for frase in ("não é recomendação", "31/12/2026", "fgc", "antes do vencimento"):

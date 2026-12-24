@@ -1106,7 +1106,7 @@ body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-t
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
 body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
-body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut, body.light-theme #perfilForm .btn { background:#174a78; color:#fff; border-color:#174a78; }
+body.light-theme .cdi-on, body.light-theme .cdi-off, body.light-theme .btn-tut, body.light-theme #perfilForm .btn, body.light-theme #rendaForm .btn { background:#174a78; color:#fff; border-color:#174a78; }
 body.light-theme .disclaimer b { color:inherit; }
 body.light-theme .section-title { color:#475569; }
 body.light-theme .cmp-row.active-row { background:#e1edff; color:#17253a; }
@@ -1602,7 +1602,7 @@ body.light-theme #dataFreshness { color:#475569; }
     <p>Compare quanto sobra depois do imposto. Use as taxas que o seu banco oferece. Nada é salvo nem enviado.</p>
     <form id="rendaForm">
       <label>Valor (R$)
-        <input id="rendaValor" class="field-in" type="number" inputmode="decimal" min="1" step="any" value="10000" required></label>
+        <input id="rendaValor" class="field-in" type="number" inputmode="decimal" min="1" max="1000000000" step="any" value="10000" required></label>
       <label>Por quantos meses?
         <input id="rendaMeses" class="field-in" type="number" inputmode="numeric" min="1" max="480" step="1" value="24" required></label>
       <label>CDB: quantos % do CDI?
@@ -1619,7 +1619,8 @@ body.light-theme #dataFreshness { color:#475569; }
     </form>
     <div id="rendaResultado" aria-live="polite"></div>
     <p>A conta supõe que o CDI fique como está até o fim. Se os juros caírem, CDB e LCI rendem menos. O Tesouro IPCA+ só garante a taxa no vencimento: vendido antes do vencimento, pode dar prejuízo. Ele também paga uma taxa de custódia, que não está na conta.</p>
-    <p>CDB, LCI e LCA têm proteção do FGC até R$ 250 mil por pessoa e instituição, e podem não permitir resgate antecipado. A data que vale para o imposto é a da emissão com pagamento concluído. Confirme com o banco.</p>
+    <p>CDB, LCI e LCA têm proteção do FGC até R$ 250 mil por pessoa em cada instituição ou conglomerado, com teto de R$ 1 milhão a cada 4 anos. Podem não permitir resgate antecipado, e LCI e LCA costumam ter prazo mínimo de alguns meses.</p>
+    <p>Para o imposto da LCI e da LCA, vale a data de emissão com o pagamento concluído. Uma renovação automática em 2027 pode contar como título novo e pagar os 5%. Confirme com o banco.</p>
     <p>É uma conta para comparar, não é recomendação de investimento.</p>
     <button id="rendaFechar" class="btn" type="button">Fechar</button>
   </div>
@@ -3512,7 +3513,8 @@ function mostrarRenda() {
   const linhas = r.opcoes.slice().sort((a, b) => b.liquido - a.liquido)
     .map(o => `<tr><td>${o.nome.replaceAll('.', ',')}</td><td>${fmtBRL(o.imposto, 0)}</td><td>${fmtBRL(o.liquido, 0)}</td><td>${virg(o.anualLiq, 1)}%</td></tr>`);
   const faltou = r.opcoes.length < 3 && (num('rendaIpca') >= 0 || num('rendaInflacao') >= 0);
-  saida.innerHTML = `<table><thead><tr><th>Opção</th><th>Imposto</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+  saida.innerHTML = `<p>Para <strong>${fmtBRL(num('rendaValor'), 2)}</strong> por ${num('rendaMeses')} ${num('rendaMeses') === 1 ? 'mês' : 'meses'}:</p>
+    <table><thead><tr><th>Opção</th><th>Imposto</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
     <p>Neste prazo, essa LCI ou LCA empata com um CDB de <strong>${virg(r.cdbEquivalente, 0)}% do CDI</strong>. O CDB e o Tesouro pagam ${virg(r.aliquota * 100, 1)}% de imposto sobre o ganho.</p>
     <p>CDI usado: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
 }

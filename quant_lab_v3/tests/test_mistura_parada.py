@@ -131,6 +131,17 @@ class TestCdiOficial(unittest.TestCase):
             view_export.selic_oficial_das_barras(df)
         self.assertEqual(pedido.call_args.args, (11, "09/12/2026", "20/12/2026"))
 
+    def test_pedido_nunca_passa_do_limite_de_10_anos_do_banco_central(self) -> None:
+        bcb = pd.DataFrame({"data": ["2020-01-02"], "valor": [0.05]})
+        for dias in (1, 3640, 3645, 3650):
+            fim = pd.Timestamp("2026-12-22")
+            df = pd.DataFrame({"timestamp": [fim - pd.Timedelta(days=dias), fim]})
+            with patch.object(view_export, "fetch_bcb_series_sgs", return_value=bcb) as pedido:
+                view_export.selic_oficial_das_barras(df)
+            de, ate = (pd.to_datetime(d, format="%d/%m/%Y") for d in pedido.call_args.args[1:])
+            self.assertGreaterEqual(de, ate - pd.DateOffset(years=10), dias)
+            self.assertLessEqual(de, df["timestamp"][0], dias)
+
     def test_velas_de_4h_somam_a_selic_uma_vez_por_dia(self) -> None:
         df = pd.DataFrame({"timestamp": pd.date_range("2026-12-01", periods=12, freq="4h", tz="UTC")})
         bcb = pd.DataFrame({"data": ["2026-12-01", "2026-12-02"], "valor": [0.05, 0.06]})

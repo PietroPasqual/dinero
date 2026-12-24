@@ -47,8 +47,10 @@ def selic_oficial_das_barras(df: pd.DataFrame) -> np.ndarray:
     """Selic oficial do Banco Central acumulada entre uma barra e a seguinte (uma vez por dia nas barras menores)."""
     datas = [str(t)[:10] for t in df["timestamp"]]
     # Pede dias a mais no começo: só com fim de semana ou feriado, o Banco Central não devolve nada.
-    inicio = (pd.Timestamp(datas[0]) - pd.Timedelta(days=10)).strftime("%d/%m/%Y")
-    fim = pd.Timestamp(datas[-1]).strftime("%d/%m/%Y")
+    # Ele também recusa pedidos de mais de 10 anos: perto disso, a folga encolhe.
+    primeiro, ultimo = pd.Timestamp(datas[0]), pd.Timestamp(datas[-1])
+    folga = max(primeiro - pd.Timedelta(days=10), ultimo - pd.DateOffset(years=10))
+    inicio, fim = min(primeiro, folga).strftime("%d/%m/%Y"), ultimo.strftime("%d/%m/%Y")
     for tentativa in range(3):
         try:
             serie = fetch_bcb_series_sgs(11, inicio, fim)
