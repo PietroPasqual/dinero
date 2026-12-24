@@ -115,7 +115,7 @@ Botão em destaque como primeiro atalho da tela (e indexado na busca `Ctrl+K` po
    cd quant_lab_v3
    python -m unittest discover -s tests -v
    ```
-   Confirme **`Ran 374 tests ... OK`**.
+   Confirme **`Ran 380 tests ... OK`**.
 3. Faça a homologação local em navegador (desktop e largura mobile `<= 768px`):
    ```bash
    python -m http.server 8000 -d ../docs
@@ -135,7 +135,7 @@ git add quant_lab_v3/quant_lab/templates/dinero_view_template.html \
 git commit -m "feat(view): ajudante completo de investimentos (rebalanceamento, meta real, DARF/IOF 2026, CSV/JSON)"
 git push origin main
 ```
-Na aba **Actions**, confirme a execução verde do workflow **Dinero Spot BRL (Pesquisa & Testes)** (que executa todos os 374 testes, atualiza os dados live e publica em `github-pages`).
+Na aba **Actions**, confirme a execução verde do workflow **Dinero Spot BRL (Pesquisa & Testes)** (que executa todos os 380 testes, atualiza os dados live e publica em `github-pages`).
 
 ### Etapa 3 — Rotina mensal de uso como ajudante de investimentos
 1. **Checklist pré-aporte (1 min):** abra **Planejar próximo aporte** e confira os 5 itens (dívida cara zerada + reserva de 6+ meses em liquidez diária).

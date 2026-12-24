@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "validacao")]
@@ -96,6 +101,82 @@ class TestDadosDoIbge(unittest.TestCase):
     def test_atualizacao_diaria_busca_o_ipca(self) -> None:
         cli = (RAIZ / "cli.py").read_text(encoding="utf-8")
         self.assertIn('current["ipca"] = mais_novo(', cli)
+        self.assertIn("buscar_ipca(", cli)
+
+
+class TestFontesDoIpca(unittest.TestCase):
+    """O IBGE às vezes responde 403 ao GitHub. A ordem é API do IBGE, SIDRA (também IBGE) e Banco Central."""
+
+    SALVO = {"ate": "2026-11", "indice": {"2026-09": 7695.82, "2026-10": 7706.59, "2026-11": 7734.33}}
+    AGREGADOS = [{"resultados": [{"series": [{"serie": {"200007": "1624.14", "200008": "1645.42"}}]}]}]
+    SIDRA = [{"D3C": "Mês (Código)", "V": "Valor"}, {"D3C": "200007", "V": "1624.14"}, {"D3C": "200008", "V": "1645.42"}]
+
+    def _com(self, agregados=None, sidra=None, bcb=None):
+        """Troca a rede: cada fonte responde o que foi dado, ou 403 quando é None."""
+        proibido = HTTPError("https://ibge", 403, "Forbidden", {}, None)
+
+        def abrir(url, **_):
+            corpo = sidra if "apisidra" in url else agregados
+            if corpo is None:
+                raise proibido
+            return BytesIO(json.dumps(corpo).encode())
+
+        def serie(*_):
+            if bcb is None:
+                raise proibido
+            return pd.DataFrame({"data": pd.to_datetime([m + "-01" for m in bcb]), "valor": list(bcb.values())})
+
+        for alvo, troca in (("quant_lab.inflacao.urllib.request.urlopen", abrir), ("quant_lab.inflacao.fetch_bcb_series_sgs", serie),
+                            ("quant_lab.expectativas.time.sleep", lambda _: None)):
+            p = patch(alvo, troca)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_403_na_api_do_ibge_usa_o_sidra_com_os_mesmos_numeros(self) -> None:
+        from quant_lab.inflacao import baixar_ipca, ler_ibge
+
+        self._com(sidra=self.SIDRA)
+        self.assertEqual(baixar_ipca(), ler_ibge(self.AGREGADOS))
+
+    def test_ibge_fora_do_ar_continua_a_serie_pelo_banco_central(self) -> None:
+        from quant_lab.inflacao import buscar_ipca
+
+        self._com(bcb={"2026-11": 0.36, "2026-12": 0.50})
+        dados, fonte = buscar_ipca(self.SALVO)
+        self.assertEqual(fonte, "Banco Central")
+        self.assertEqual(dados, {"ate": "2026-12", "indice": {**self.SALVO["indice"], "2026-12": 7773.0}})
+        self.assertEqual(self.SALVO["ate"], "2026-11")
+
+    def test_medicao_contra_o_banco_central_nunca_usa_o_proprio_banco_central(self) -> None:
+        from quant_lab.inflacao import baixar_ipca
+
+        self._com(bcb={"2026-11": 0.36, "2026-12": 0.50})
+        with self.assertRaises(OSError):
+            baixar_ipca()
+
+    def test_banco_central_com_buraco_ou_que_discorda_e_recusado(self) -> None:
+        from quant_lab.inflacao import continuar_pelo_bcb
+
+        for ruim in ({}, {"2026-12": 0.5}, {"2026-11": 0.36, "2027-01": 0.5}, {"2026-11": 0.90, "2026-12": 0.5},
+                     {"2026-11": 0.36, "2026-12": 9.0}, {"2026-11": 0.36, "2026-12": float("nan")}):
+            with self.assertRaises(ValueError, msg=str(ruim)):
+                continuar_pelo_bcb(self.SALVO, ruim)
+
+    def test_sem_nenhuma_fonte_o_erro_aparece(self) -> None:
+        from quant_lab.inflacao import buscar_ipca
+
+        self._com()
+        with self.assertRaises(OSError):
+            buscar_ipca(self.SALVO)
+
+    def test_ibge_de_volta_substitui_o_mes_calculado_pelo_banco_central(self) -> None:
+        from quant_lab.inflacao import mais_novo
+
+        pelo_bcb = {"ate": "2026-12", "indice": {**self.SALVO["indice"], "2026-12": 7773.0}}
+        ibge = {"ate": "2027-01", "indice": {**self.SALVO["indice"], "2026-12": 7773.01, "2027-01": 7800.0}}
+        self.assertEqual(mais_novo(self.SALVO, pelo_bcb, ibge), ibge)
+        revisado = {"ate": "2027-01", "indice": {**ibge["indice"], "2026-12": 7774.0}}  # 0,01% já é passado diferente
+        self.assertEqual(mais_novo(self.SALVO, pelo_bcb, revisado), pelo_bcb)
 
 
 class TestLongoPrazoReal(unittest.TestCase):
