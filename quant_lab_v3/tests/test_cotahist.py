@@ -1,14 +1,11 @@
-"""Preços dos ETFs conferidos com o arquivo oficial da B3 (COTAHIST) nos dias em que o Yahoo falha."""
+"""Preços dos ETFs conferidos com o arquivo oficial da B3 (COTAHIST)."""
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 import tempfile
 import unittest
-import urllib.error
-import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -36,6 +33,7 @@ def _yahoo(linhas: list[tuple]) -> pd.DataFrame:
 BASE = [("2026-12-14", 10, 11, 9.5, 10.5, 5), ("2026-12-15", 10.5, 11, 10, 10.8, 5),
         ("2026-12-17", 10.8, 10.8, 10.8, 10.8, 0), ("2026-12-18", 10.8, 11.2, 8, 11, 5)]
 CERTO = {"2026-12-16": [10.8, 11.1, 10.7, 11.0, 123], "2026-12-17": [11, 11.3, 10.9, 11.2, 123], "2026-12-18": [11.2, 11.4, 10.9, 11.0, 123]}
+COMUM = {"2026-12-14": [10, 11, 9.5, 10.5, 123], "2026-12-15": [10.5, 11, 10, 10.8, 123]}
 
 
 class TestLeitura(unittest.TestCase):
@@ -51,7 +49,7 @@ class TestConferencia(unittest.TestCase):
         self.assertEqual(dias_para_conferir(_yahoo(BASE[:2])), [])
 
     def test_troca_e_inclui_o_preco_oficial_em_ordem(self) -> None:
-        df, n = conferir(_yahoo(BASE), "BOVA11", {d: {"BOVA11": v} for d, v in CERTO.items()})
+        df, n = conferir(_yahoo(BASE), "BOVA11", {d: {"BOVA11": v} for d, v in (COMUM | CERTO).items()})
         self.assertEqual(n, 3)
         self.assertEqual(df["timestamp"].dt.strftime("%Y-%m-%d").tolist(), ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"])
         self.assertEqual(df["close"].tolist(), [10.5, 10.8, 11.0, 11.2, 11.0])
@@ -70,6 +68,11 @@ class TestConferencia(unittest.TestCase):
         self.assertEqual(df["timestamp"].dt.strftime("%Y-%m-%d").tolist(), ["2026-12-14", "2026-12-15", "2026-12-18"])
         self.assertEqual(n, 1)
 
+    def test_queda_real_com_negocios_nunca_some(self) -> None:
+        panico = _yahoo([*BASE[:2], ("2026-12-16", 10.8, 10.9, 8, 8.2, 30_000_000)])
+        df, n = conferir(panico, "BOVA11", {d: {"BOVA11": v} for d, v in COMUM.items()} | {"2026-12-16": {}})
+        self.assertEqual((df["close"].tolist()[-1], n), (8.2, 0))
+
     def test_sem_arquivo_oficial_nada_muda(self) -> None:
         df, n = conferir(_yahoo(BASE), "BOVA11", {})
         self.assertEqual((len(df), n), (4, 0))
@@ -79,45 +82,27 @@ class TestConferencia(unittest.TestCase):
         self.assertEqual((len(df), n), (4, 0))
 
     def test_preco_em_outra_escala_e_recusado(self) -> None:
-        dobro = {d: {"BOVA11": [x * 10 for x in v[:4]] + [1]} for d, v in CERTO.items()}
-        df, n = conferir(_yahoo(BASE), "BOVA11", dobro)
-        self.assertEqual((len(df), n), (4, 0))
+        for fator in (10, 1.25, 1.2, 0.5):
+            outra = {d: {"BOVA11": [x * fator for x in v[:4]] + [1]} for d, v in (COMUM | CERTO).items()}
+            df, n = conferir(_yahoo(BASE), "BOVA11", outra)
+            self.assertEqual((len(df), n), (4, 0), fator)
 
 
-class TestDownload(unittest.TestCase):
-    def _zip(self, texto: str) -> bytes:
-        b = io.BytesIO()
-        with zipfile.ZipFile(b, "w") as z:
-            z.writestr("COTAHIST.TXT", texto)
-        return b.getvalue()
-
-    def test_404_e_feriado_e_outros_erros_ficam_sem_resposta(self) -> None:
-        def abrir(req, timeout):
-            url = req if isinstance(req, str) else req.full_url
-            if "D16122026" in url:
-                raise urllib.error.HTTPError(url, 404, "x", {}, None)
-            if "D17122026" in url:
-                raise urllib.error.HTTPError(url, 403, "x", {}, None)
-            return io.BytesIO(self._zip(_linha("2026-12-18", "BOVA11", 11.2, 11.4, 10.9, 11)))
-
-        with mock.patch("urllib.request.urlopen", abrir):
-            r = cotahist.baixar_dias(["2026-12-16", "2026-12-17", "2026-12-18"])
-        self.assertEqual(r, {"2026-12-16": {}, "2026-12-18": {"BOVA11": [11.2, 11.4, 10.9, 11.0, 123]}})
-
-    def test_sincronizacao_usa_o_guardado_e_baixa_so_o_que_falta(self) -> None:
-        pedidos: list[list[str]] = []
+class TestSincronizacao(unittest.TestCase):
+    def test_usa_o_guardado_e_avisa_o_dia_que_falta_conferir(self) -> None:
         longo = [(str(d.date()), 10, 11, 9.8, 10.5 + i % 2 / 10, 5) for i, d in enumerate(pd.bdate_range("2026-10-01", "2026-12-11"))] + BASE
+        oficial = {d: {"BOVA11": v} for d, v in (COMUM | CERTO).items() if d != "2026-12-17"}
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(b3, "baixar_historico_fechado", lambda t, d: _yahoo(longo)), \
-                mock.patch.object(cotahist, "guardados", lambda: {"2026-12-16": {"BOVA11": CERTO["2026-12-16"]}}), \
-                mock.patch.object(cotahist, "baixar_dias", lambda dias: pedidos.append(list(dias)) or {"2026-12-17": {"BOVA11": CERTO["2026-12-17"]}}):
+                mock.patch.object(cotahist, "guardados", lambda: oficial):
             status = b3.sincronizar_etfs_b3(("BOVA11", "B5P211"), pasta_out=Path(tmp))
             df = pd.read_csv(Path(tmp) / "BOVA11-1d.csv")
             relido = b3.carregar_etfs_b3_salvos(Path(tmp))["BOVA11"]
-        self.assertEqual(pedidos, [["2026-12-17", "2026-12-18"]])
-        self.assertEqual(df["close"].tolist()[-3:], [11.0, 11.2, 11.0])
+        self.assertEqual(df["close"].tolist()[-3:], [11.0, 10.8, 11.0])
         self.assertEqual(len(relido), len(df))
         self.assertIn("2 dias acertados", status["BOVA11"])
+        self.assertIn("falta conferir 2026-12-17", status["BOVA11"])
+        self.assertNotIn("B3", status["B5P211"])
 
     def test_arquivo_guardado_cobre_os_defeitos_conhecidos(self) -> None:
         g = json.loads(cotahist.ARQUIVO.read_text(encoding="utf-8"))["dias"]

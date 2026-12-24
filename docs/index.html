@@ -2511,7 +2511,7 @@ function updateSidebarKPIs() {
   set('kpiExcess', (m.excessCdi >= 0 ? '+' : '') + m.excessCdi.toFixed(2).replace('.', ',') + ' p.p.', 'kpi-val ' + (m.excessCdi >= 0 ? 'pos' : 'neg'));
   set('kpiSharpe', `Sharpe ${m.sharpeCdi.toFixed(2).replace('.', ',')} · Sortino ${m.sortinoCdi.toFixed(2).replace('.', ',')}`);
   set('kpiBh', fmtPct(m.bhPct), 'kpi-val ' + (m.bhPct >= 0 ? 'pos' : 'neg'));
-  set('kpiDd', `DD ${m.maxDd.toFixed(2).replace('.', ',')}% (${m.maxDdDate || '—'})`);
+  set('kpiDd', `DD ${m.maxDd.toFixed(2).replace('.', ',')}% (${m.maxDdDate ? dataBr(m.maxDdDate) : '—'})`);
   set('kpiParada', fraseParada(m, m.parada, m.avgExp, m.cdiPct));
   set('kpiExp', m.avgExp.toFixed(1).replace('.', ',') + '%');
   set('kpiCashTime', (100 - m.avgExp).toFixed(1).replace('.', ',') + '% em caixa');

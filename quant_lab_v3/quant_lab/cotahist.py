@@ -1,28 +1,26 @@
 """Confere os ETFs do Yahoo com o arquivo oficial de cotações da B3 (COTAHIST).
 
-O Yahoo às vezes pula um pregão, repete o preço da véspera com volume zero ou traz mínima absurda.
-Há também diferenças pequenas, que mudam entradas e saídas das estratégias. Os pregões guardados em
-`validacao/b3_oficial.json` usam sempre o preço oficial; dos dias novos, só os com defeito são baixados. ETFs de renda fixa (B5P211) não estão no COTAHIST.
+O Yahoo às vezes pula um pregão, repete o preço da véspera com volume zero ou traz mínima absurda, e tem
+diferenças pequenas que mudam entradas e saídas das estratégias. Os pregões guardados em
+`validacao/b3_oficial.json` usam sempre o preço oficial. A B3 recusa download por programa, então os
+dias novos ficam com o Yahoo até alguém baixar o arquivo anual no site e rodar `validacao/medir_b3_oficial.py`.
+ETFs de renda fixa (B5P211) não estão no COTAHIST.
 """
 
 from __future__ import annotations
 
 import io
 import json
-import urllib.error
-import urllib.request
 import zipfile
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
 
 ARQUIVO = Path(__file__).resolve().parent.parent / "validacao" / "b3_oficial.json"
-URL_DIA = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{}.ZIP"
 TICKERS = ("BOVA11", "GOLD11", "IVVB11")
 DISTANCIA_ABSURDA = 0.10   # abertura, máxima ou mínima a mais de 10% do fechamento pede conferência
-MAX_DIAS_POR_VEZ = 40
+MAX_DIFERENCA_ESCALA = 0.02
 COLUNAS = ["open", "high", "low", "close", "volume"]
 
 Oficial = dict[str, dict[str, list[float]]]  # dia -> ticker -> [o, h, l, c, quantidade]; dia vazio = sem pregão
@@ -40,7 +38,7 @@ def ler(linhas: str | Iterable[str], tickers: Iterable[str] = TICKERS) -> Oficia
     return out
 
 
-def ler_zip(arquivo: Path | io.BytesIO, tickers: Iterable[str] = TICKERS) -> Oficial:
+def ler_zip(arquivo: Path, tickers: Iterable[str] = TICKERS) -> Oficial:
     with zipfile.ZipFile(arquivo) as z, z.open(z.namelist()[0]) as f:
         return ler(io.TextIOWrapper(f, encoding="latin-1"), tickers)
 
@@ -63,20 +61,23 @@ def conferir(df: pd.DataFrame, ticker: str, oficial: Oficial) -> tuple[pd.DataFr
     """Aplica o preço oficial nos dias que ele cobre. Devolve a série e quantos dias mudaram."""
     dias = _dias(df)
     suspeitos = dias_para_conferir(df)
-    bons = df.loc[~dias.isin(suspeitos), "close"].astype(float)
-    bons.index = pd.to_datetime(dias[bons.index])
+    # O Yahoo ajusta o passado depois de um desdobramento; o arquivo da B3, não. A escala é comparada nos dias bons.
+    bons = ~dias.isin(suspeitos)
+    escala = pd.Series({pd.Timestamp(d): oficial[d][ticker][3] / float(c) for d, c in zip(dias[bons], df.loc[bons, "close"])
+                        if ticker in oficial.get(d, {})}, dtype=float)
     linhas = {d: linha for d, linha in zip(dias, df.to_dict("records"))}
     mudou = 0
     for dia in sorted((set(suspeitos) | set(dias)) & set(oficial)):
-        if not oficial[dia]:  # não houve pregão
+        if not oficial[dia]:  # sem pregão na B3: sai o candle parado, nunca um dia com negócios
+            if dia in linhas and float(linhas[dia]["volume"] or 0) > 0:
+                continue
             mudou += linhas.pop(dia, None) is not None
             continue
         certo = oficial[dia].get(ticker)
-        if not certo or bons.empty:
+        if not certo or escala.empty:
             continue
-        # O Yahoo ajusta o passado depois de um desdobramento; o arquivo da B3, não.
-        perto = bons.iloc[abs(bons.index - pd.Timestamp(dia)).argsort()[:5]].median()
-        if abs(certo[3] / perto - 1) > 0.25:
+        perto = escala.iloc[abs(escala.index - pd.Timestamp(dia)).argsort()[:5]].median()
+        if abs(perto - 1) > MAX_DIFERENCA_ESCALA:
             continue
         antes = linhas.get(dia)
         if antes is None or [round(float(antes[k]), 2) for k in COLUNAS[:4]] != [float(v) for v in certo[:4]]:
@@ -87,22 +88,3 @@ def conferir(df: pd.DataFrame, ticker: str, oficial: Oficial) -> tuple[pd.DataFr
 
 def guardados() -> Oficial:
     return json.loads(ARQUIVO.read_text(encoding="utf-8"))["dias"]
-
-
-def _baixar_dia(dia: str) -> dict[str, list[float]] | None:
-    """Preços do dia; vazio quando não houve pregão; None quando a B3 não respondeu."""
-    ano, mes, d = dia.split("-")
-    try:
-        with urllib.request.urlopen(URL_DIA.format(d + mes + ano), timeout=15) as r:
-            return ler_zip(io.BytesIO(r.read())).get(dia)
-    except urllib.error.HTTPError as exc:
-        return {} if exc.code == 404 else None
-    except Exception:
-        return None
-
-
-def baixar_dias(dias: Iterable[str]) -> Oficial:
-    """Baixa os arquivos diários. Dia sem resposta fica de fora, e o preço do Yahoo é mantido."""
-    dias = list(dias)[-MAX_DIAS_POR_VEZ:]
-    with ThreadPoolExecutor(4) as fila:
-        return {d: r for d, r in zip(dias, fila.map(_baixar_dia, dias)) if r is not None}

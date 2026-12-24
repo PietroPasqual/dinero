@@ -308,18 +308,15 @@ def sincronizar_etfs_b3(
         except Exception as exc:
             status[tk] = f"ERRO ({type(exc).__name__}: {exc})"
 
-    # Dias com defeito no Yahoo são trocados pelo arquivo oficial da B3, que não traz ETF de renda fixa.
+    # O preço oficial guardado vale mais que o do Yahoo. A B3 não traz ETF de renda fixa nesse arquivo.
     suspeitos = {tk: cotahist.dias_para_conferir(df) for tk, df in series.items() if tk in cotahist.TICKERS}
     oficial = cotahist.guardados()
-    novos = sorted({d for dias in suspeitos.values() for d in dias} - set(oficial))
-    if novos:
-        oficial.update(cotahist.baixar_dias(novos))
     for tk, df in series.items():
         nota = ""
         if tk in suspeitos:
             df, mudou = cotahist.conferir(df, tk, oficial)
-            sem_resposta = [d for d in suspeitos[tk] if d not in oficial]
-            nota = f", {mudou} dias acertados com o arquivo da B3" + (f", sem resposta da B3 para {', '.join(sem_resposta)}" if sem_resposta else "")
+            falta = [d for d in suspeitos[tk] if d not in oficial]
+            nota = f", {mudou} dias acertados com o arquivo da B3" + (f"; falta conferir {', '.join(falta)}" if falta else "")
         dest = out_dir / f"{tk}-1d.csv"
         df.to_csv(dest, index=False)
         status[tk] = f"OK ({len(df)} barras{nota} -> {dest.name})"
