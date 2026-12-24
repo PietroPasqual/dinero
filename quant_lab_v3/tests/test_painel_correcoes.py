@@ -316,9 +316,14 @@ class TestImpostoDeRenda(unittest.TestCase):
 
     def test_importacao_ignora_linha_sem_data_e_avisa_quando_nao_le_as_datas(self) -> None:
         html = TEMPLATE.read_text(encoding="utf-8")
-        imp = html[html.index("// Local CSV Importer"):html.index("reader.readAsText(file)")]
-        self.assertIn("if (iT >= 0 && !(cols[iT] || '').trim()) continue;", imp)
-        self.assertIn("const dates = lidas || textos.map((_, i) => String(i + 1));", imp)
+        imp = html[html.index("// Local CSV Importer"):html.index("reader.readAsArrayBuffer(file)")]
+        linhas = ["date,open,high,low,close"] + [f"2026-01-{d:02d},10,11,9,{d}" for d in range(1, 31)]
+        linhas.insert(5, ",10,11,9,999")
+        r = _rodar_js(["datasIso", "lerCsv"], f"return lerCsv({json.dumps(chr(10).join(linhas))});")
+        self.assertEqual((len(r["c"]), max(r["c"]), len(r["datas"])), (30, 30, 30))
+        ruins = [x.replace("2026-01-", "dia ") for x in linhas]
+        self.assertIsNone(_rodar_js(["datasIso", "lerCsv"], f"return lerCsv({json.dumps(chr(10).join(ruins))});")["datas"])
+        self.assertIn("const dates = lidas || c.map((_, i) => String(i + 1));", imp)
         self.assertIn("cada barra foi contada como um dia", imp)
 
     def test_sem_datas_o_mes_tem_30_barras(self) -> None:

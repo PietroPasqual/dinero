@@ -43,6 +43,7 @@ class TestMeuAporte(unittest.TestCase):
         regra = "body.light-theme .kpi-val.pos { color:var(--bull); }\nbody.light-theme .kpi-val.neg { color:var(--bear); }\nbody.light-theme .kpi-val.cdi-c { color:var(--cdi); }"
         self.assertIn(regra, html)
         self.assertRegex(html, r"body\.light-theme \{ --bear:[^}]*--amber:#b45309;")
+        self.assertIn("body.light-theme .b3-badge { color:#1e40af; }\nbody.light-theme .b3-badge.isento { color:#065f46; }", html)
 
     def test_sem_data_ou_csv_sem_datas(self) -> None:
         self.assertEqual(_entrada("")["idx"], -1)

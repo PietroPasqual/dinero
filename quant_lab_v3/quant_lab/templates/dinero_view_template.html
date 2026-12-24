@@ -1106,6 +1106,8 @@ body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-t
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
 body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; --amber:#b45309; }
+body.light-theme .b3-badge { color:#1e40af; }
+body.light-theme .b3-badge.isento { color:#065f46; }
 body.light-theme .kpi-val.pos { color:var(--bull); }
 body.light-theme .kpi-val.neg { color:var(--bear); }
 body.light-theme .kpi-val.cdi-c { color:var(--cdi); }
@@ -1549,9 +1551,9 @@ body.light-theme #dataFreshness { color:#475569; }
       </div>
 
       <div id="importTab" class="tab-panel">
-        <div class="section-title">Carregar CSV do Dinero</div>
+        <div class="section-title">Abrir um arquivo de preços seu</div>
         <div class="upload-box">
-          <p>Importe qualquer CSV OHLC gerado pelo Dinero (colunas <code>timestamp,open,high,low,close</code>) para inspecionar no gráfico localmente, sem enviar dados para nenhum servidor.</p>
+          <p>Abra um arquivo CSV com data, abertura, máxima, mínima e fechamento, em português ou inglês. Números como 1.234,56 são aceitos. O arquivo não sai do seu navegador.</p>
           <input id="csvFileInput" type="file" accept=".csv,text/csv" style="width:100%;color:var(--muted);font-size:12px;">
           <div id="csvStatus" class="status-msg">Usando base congelada oficial (05/12/2024 a 27/11/2026 · 723 barras).</div>
         </div>
@@ -1783,10 +1785,10 @@ function selicPorData(dates) {
 // só é aceito se todas as datas existirem e estiverem em ordem. Senão devolve null.
 function datasIso(textos) {
   const ler = (texto, mesPrimeiro) => {
-    const t = texto.trim(), b = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    const t = texto.trim(), b = t.match(/^(\d{2})[\/.-](\d{2})[\/.-](\d{4})/);
     if (b) return mesPrimeiro ? `${b[3]}-${b[1]}-${b[2]}` : `${b[3]}-${b[2]}-${b[1]}`;
     if (/^(\d{9,10}|\d{12,13})$/.test(t)) return new Date(t.length > 10 ? +t : t * 1000).toISOString().slice(0, 10);
-    return t.slice(0, 10);
+    return t.slice(0, 10).replace(/^(\d{4})[\/.](\d{2})[\/.](\d{2})$/, '$1-$2-$3');
   };
   const existe = d => {
     const ms = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(d + 'T00:00:00Z') : NaN;
@@ -1797,6 +1799,50 @@ function datasIso(textos) {
     if (datas.every((d, i) => existe(d) && (i === 0 || d >= datas[i - 1]))) return datas;
   }
   return null;
+}
+
+// Lê um CSV de preços, no formato americano ou no brasileiro. Devolve { erro } ou as colunas em ordem de data.
+function lerCsv(texto) {
+  const linhas = texto.replace(/^\uFEFF/, '').trim().split(/\r?\n/).filter(x => x.trim());
+  const poucas = { erro: 'Erro: o arquivo precisa ter pelo menos 30 linhas com abertura, máxima, mínima e fechamento.' };
+  if (linhas.length < 31) return poucas;
+  const sep = [';', '\t', ','].find(x => linhas[0].includes(x)) || ',';
+  const partes = linha => {
+    const campos = [''];
+    let aspas = false;
+    for (const ch of linha) {
+      if (ch === '"') aspas = !aspas;
+      else if (ch === sep && !aspas) campos.push('');
+      else campos[campos.length - 1] += ch;
+    }
+    return campos.map(x => x.trim());
+  };
+  const cab = partes(linhas[0]).map(x => x.normalize('NFD').replace(/[\u0300-\u036f<>.]/g, '').toLowerCase());
+  const coluna = nomes => cab.findIndex(x => nomes.includes(x));
+  const ingles = ['open', 'high', 'low', 'close'].map(x => coluna([x]));
+  const portugues = [['abertura'], ['maxima', 'maximo', 'max'], ['minima', 'minimo', 'min'], ['fechamento', 'ultimo']].map(coluna);
+  const emIngles = ingles.every(x => x >= 0), idx = emIngles ? ingles : portugues;
+  if (idx.some(x => x < 0)) return { erro: 'Erro: faltam as colunas Abertura, Máxima, Mínima e Fechamento (ou open, high, low, close).' };
+  const iT = cab.findIndex(x => x.includes('time') || x.includes('data') || x.includes('date'));
+
+  const cruas = linhas.slice(1).map(partes).filter(x => iT < 0 || x[iT])
+    .map(x => ({ t: iT < 0 ? '' : x[iT], v: idx.map(k => (x[k] || '').replace(/R\$|\s/g, '')) }));
+  // O jeito de escrever os números é decidido pelo arquivo todo: sozinho, "1.234" tanto pode ser mil quanto um.
+  const precos = cruas.flatMap(x => x.v), algum = re => precos.some(x => re.test(x)), todos = re => precos.every(x => !x || re.test(x));
+  let milhar = '';
+  if (algum(/,/)) milhar = algum(/,\d{3}\./) || (emIngles && sep !== ';' && todos(/^\d{1,3}(,\d{3})*$/)) ? ',' : '.';
+  else if (algum(/\..*\./) || (!emIngles && todos(/^\d{1,3}(\.\d{3})*$/))) milhar = '.';
+  const numero = x => x === '' ? NaN : Number(milhar ? x.replaceAll(milhar, '').replace(',', '.') : x);
+
+  const barras = cruas.map(x => ({ t: x.t, v: x.v.map(numero) })).filter(x => x.v.every(n => Number.isFinite(n) && n > 0));
+  if (barras.length < 30) return poucas;
+  let datas = datasIso(barras.map(x => x.t));
+  if (!datas) {  // muitos sites exportam do mais recente para o mais antigo
+    datas = datasIso(barras.map(x => x.t).reverse());
+    if (datas) barras.reverse();
+  }
+  const [o, h, l, c] = [0, 1, 2, 3].map(k => barras.map(x => x.v[k]));
+  return { datas, o, h, l, c };
 }
 
 function tituloAtivo(asset) {
@@ -3194,33 +3240,12 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    const lines = String(reader.result).trim().split(/\r?\n/);
-    if (lines.length < 30) {
-      document.getElementById('csvStatus').textContent = 'Erro: o CSV precisa ter pelo menos 30 barras.';
-      return;
-    }
-    const hdr = lines[0].toLowerCase().split(',').map(s => s.trim());
-    const iT = hdr.findIndex(c => c.includes('time') || c.includes('data') || c.includes('date'));
-    const iO = hdr.indexOf('open'), iH = hdr.indexOf('high'), iL = hdr.indexOf('low'), iC = hdr.indexOf('close');
-    if (iO < 0 || iH < 0 || iL < 0 || iC < 0) {
-      document.getElementById('csvStatus').textContent = 'Erro: faltam colunas open, high, low, close.';
-      return;
-    }
-    const textos = [], o = [], h = [], l = [], c = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(',');
-      const ov = Number(cols[iO]), hv = Number(cols[iH]), lv = Number(cols[iL]), cv = Number(cols[iC]);
-      if (!Number.isFinite(cv) || cv <= 0) continue;
-      if (iT >= 0 && !(cols[iT] || '').trim()) continue;
-      textos.push(iT >= 0 ? cols[iT] : '');
-      o.push(ov); h.push(hv); l.push(lv); c.push(cv);
-    }
-    if (c.length < 30) {
-      document.getElementById('csvStatus').textContent = 'Erro: menos de 30 candles válidos encontrados.';
-      return;
-    }
-    const lidas = datasIso(textos);
-    const dates = lidas || textos.map((_, i) => String(i + 1));
+    let texto;
+    try { texto = new TextDecoder('utf-8', { fatal: true }).decode(reader.result); }
+    catch (_) { texto = new TextDecoder('windows-1252').decode(reader.result); }
+    const { erro, datas: lidas, o, h, l, c } = lerCsv(texto);
+    if (erro) { document.getElementById('csvStatus').textContent = erro; return; }
+    const dates = lidas || c.map((_, i) => String(i + 1));
     state.customAsset = { dates, selic: selicPorData(dates), ohlc: { o, h, l, c }, decimals: c[c.length - 1] < 100 ? 4 : 0 };
     const sel = document.getElementById('assetSelect');
     if (!sel.querySelector('option[value="CUSTOM"]')) {
@@ -3232,11 +3257,11 @@ document.getElementById('csvFileInput').addEventListener('change', (e) => {
     sel.value = 'CUSTOM';
     state.asset = 'CUSTOM';
     state.viewStart = 0; state.viewEnd = dates.length;
-    document.getElementById('csvStatus').textContent = `Carregado: ${file.name} (${dates.length} barras).`
+    document.getElementById('csvStatus').textContent = `Carregado: ${file.name} (${dates.length} barras). Último preço lido: R$ ${textoNumero(c[c.length - 1])}. Confira se está certo.`
       + (lidas ? '' : ' Atenção: datas ausentes, ilegíveis ou fora de ordem; cada barra foi contada como um dia, então CDI e imposto são aproximados.');
     recompute();
   };
-  reader.readAsText(file);
+  reader.readAsArrayBuffer(file);
 });
 
 ['mainCanvas', 'eqCanvas', 'allocCanvas'].forEach(id => attachChartEvents(document.getElementById(id)));
