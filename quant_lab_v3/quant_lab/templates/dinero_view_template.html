@@ -1137,20 +1137,21 @@ body.light-theme .more-controls:hover { background:#e2e8f0; }
 .mkt-chip:focus-visible, .help-dashboard:focus-visible { outline:3px solid #82b5ff; outline-offset:2px; }
 .help-row { display:flex; flex-wrap:wrap; gap:8px; margin:0 12px 10px; }
 .help-dashboard { flex:1 1 150px; min-height:44px; }
-#infoDialog, #perfilDialog, #longoDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
-#infoDialog::backdrop, #perfilDialog::backdrop, #longoDialog::backdrop { background:rgba(0,0,0,.7); }
+#infoDialog, #perfilDialog, #longoDialog, #rendaDialog { width:min(90vw, 480px); max-height:80vh; border:1px solid #40536c; border-radius:16px; padding:0; color:#eef4ff; background:#142235; box-shadow:0 20px 70px rgba(0,0,0,.55); }
+#infoDialog::backdrop, #perfilDialog::backdrop, #longoDialog::backdrop, #rendaDialog::backdrop { background:rgba(0,0,0,.7); }
 .info-dialog-content { padding:22px; line-height:1.6; }
 .info-dialog-content h2 { margin:0 0 12px; font-size:20px; }
 .info-dialog-content p { margin:0 0 14px; }
 .info-dialog-content .btn { min-height:44px; }
-#perfilForm { display:grid; gap:12px; margin-bottom:14px; }
-#perfilForm label { display:grid; gap:4px; font-size:14px; }
-#perfilForm .field-in { min-height:44px; font-size:16px; }
+#perfilForm, #rendaForm { display:grid; gap:12px; margin-bottom:14px; }
+#perfilForm label, #rendaForm label { display:grid; gap:4px; font-size:14px; }
+#perfilForm .field-in, #rendaForm .field-in { min-height:44px; font-size:16px; }
 #longoResultado h3 { margin:0 0 6px; font-size:15px; }
-#perfilResultado table, #longoResultado table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:12px; }
-#perfilResultado th, #perfilResultado td, #longoResultado th, #longoResultado td { padding:8px 4px; border-bottom:1px solid rgba(130,150,180,.35); text-align:right; }
-#perfilResultado th:first-child, #perfilResultado td:first-child, #longoResultado th:first-child, #longoResultado td:first-child { text-align:left; }
-body.light-theme #infoDialog, body.light-theme #perfilDialog, body.light-theme #longoDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
+#perfilResultado table, #longoResultado table, #rendaResultado table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:12px; }
+#perfilResultado th, #perfilResultado td, #longoResultado th, #longoResultado td, #rendaResultado th, #rendaResultado td { padding:8px 4px; border-bottom:1px solid rgba(130,150,180,.35); text-align:right; }
+#perfilResultado th:first-child, #perfilResultado td:first-child, #longoResultado th:first-child, #longoResultado td:first-child, #rendaResultado th:first-child, #rendaResultado td:first-child { text-align:left; }
+#rendaResultado td:not(:first-child) { white-space:nowrap; }
+body.light-theme #infoDialog, body.light-theme #perfilDialog, body.light-theme #longoDialog, body.light-theme #rendaDialog { color:#17253a; background:#fff; border-color:#94a3b8; }
 body.light-theme .mkt-chip:focus-visible, body.light-theme .help-dashboard:focus-visible, body.light-theme #closeInfoBtn:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
 .mkt-chip > span:first-child, .mkt-chip .mkt-name, .mkt-chip .mkt-val { display:block; }
 
@@ -1253,6 +1254,7 @@ body.light-theme #dataFreshness { color:#475569; }
         <button id="helpDashboardBtn" type="button" class="btn help-dashboard">Como ler este painel?</button>
         <button id="perfilBtn" type="button" class="btn help-dashboard">Quanto posso arriscar?</button>
         <button id="longoBtn" type="button" class="btn help-dashboard">E no longo prazo?</button>
+        <button id="rendaBtn" type="button" class="btn help-dashboard">CDB, LCI ou Tesouro?</button>
       </div>
       <div class="hud" id="hudBar">
         <div class="hud-item"><span>Data</span><strong id="hudDate">—</strong></div>
@@ -1592,6 +1594,34 @@ body.light-theme #dataFreshness { color:#475569; }
     <div id="perfilResultado" aria-live="polite"></div>
     <p>É uma conta de limite, não é recomendação de investimento. Quedas futuras podem ser maiores que as do passado, e perder tudo em um ativo é possível. Um consultor registrado na CVM pode avaliar o seu caso.</p>
     <button id="perfilFechar" class="btn" type="button">Fechar</button>
+  </div>
+</dialog>
+<dialog id="rendaDialog" aria-labelledby="rendaTitulo">
+  <div class="info-dialog-content">
+    <h2 id="rendaTitulo" tabindex="-1" autofocus style="outline:none;">CDB, LCI ou Tesouro?</h2>
+    <p>Compare quanto sobra depois do imposto. Use as taxas que o seu banco oferece. Nada é salvo nem enviado.</p>
+    <form id="rendaForm">
+      <label>Valor (R$)
+        <input id="rendaValor" class="field-in" type="number" inputmode="decimal" min="1" step="any" value="10000" required></label>
+      <label>Por quantos meses?
+        <input id="rendaMeses" class="field-in" type="number" inputmode="numeric" min="1" max="480" step="1" value="24" required></label>
+      <label>CDB: quantos % do CDI?
+        <input id="rendaCdb" class="field-in" type="number" inputmode="decimal" min="1" max="300" step="any" value="100" required></label>
+      <label>LCI ou LCA: quantos % do CDI?
+        <input id="rendaLci" class="field-in" type="number" inputmode="decimal" min="1" max="300" step="any" value="90" required></label>
+      <label>Quando a LCI ou LCA foi emitida?
+        <select id="rendaLciNova" class="field-in" required><option value="">Escolha</option><option value="nao">Até 31/12/2026 (sem imposto)</option><option value="sim">De 1º/1/2027 em diante (imposto de 5%)</option></select></label>
+      <label>Tesouro IPCA+: qual taxa acima da inflação? (% ao ano, opcional)
+        <input id="rendaIpca" class="field-in" type="number" inputmode="decimal" min="0" max="30" step="any"></label>
+      <label>E qual inflação você espera? (% ao ano, só para o IPCA+)
+        <input id="rendaInflacao" class="field-in" type="number" inputmode="decimal" min="0" max="50" step="any"></label>
+      <button class="btn active" type="submit">Comparar</button>
+    </form>
+    <div id="rendaResultado" aria-live="polite"></div>
+    <p>A conta supõe que o CDI fique como está até o fim. Se os juros caírem, CDB e LCI rendem menos. O Tesouro IPCA+ só garante a taxa no vencimento: vendido antes do vencimento, pode dar prejuízo. Ele também paga uma taxa de custódia, que não está na conta.</p>
+    <p>CDB, LCI e LCA têm proteção do FGC até R$ 250 mil por pessoa e instituição, e podem não permitir resgate antecipado. A data que vale para o imposto é a da emissão com pagamento concluído. Confirme com o banco.</p>
+    <p>É uma conta para comparar, não é recomendação de investimento.</p>
+    <button id="rendaFechar" class="btn" type="button">Fechar</button>
   </div>
 </dialog>
 <dialog id="longoDialog" aria-labelledby="longoTitulo">
@@ -2038,6 +2068,24 @@ function indicesRisco(excesso, barrasAno) {
 // Lei 11.033/2004, art. 1º: prazo em dias corridos.
 function aliquotaRendaFixa(dias) {
   return dias <= 180 ? 0.225 : dias <= 360 ? 0.20 : dias <= 720 ? 0.175 : 0.15;
+}
+
+// CDB e Tesouro pagam a tabela regressiva. LCI e LCA emitidas a partir de 1/1/2027 pagam 5% (Lei 15.588/2026).
+function compararRendaFixa({ valor, meses, cdiDia, cdbPct, lciPct, lciNova, ipcaTaxa, inflacao }) {
+  if (![valor, meses, cdiDia, cdbPct, lciPct].every(x => Number.isFinite(x) && x > 0)) return null;
+  const anos = meses / 12, uteis = 252 * anos, aliquota = aliquotaRendaFixa(anos * 365);
+  const opcao = (nome, fator, imp) => {
+    const imposto = valor * (fator - 1) * imp, liquido = valor * fator - imposto;
+    return { nome, imposto, liquido, anualLiq: (Math.pow(liquido / valor, 1 / anos) - 1) * 100 };
+  };
+  const cdi = pct => Math.pow(1 + cdiDia * pct / 100, uteis);
+  const opcoes = [opcao(`CDB a ${cdbPct}% do CDI`, cdi(cdbPct), aliquota), opcao(`LCI ou LCA a ${lciPct}% do CDI`, cdi(lciPct), lciNova ? 0.05 : 0)];
+  if (Number.isFinite(ipcaTaxa) && Number.isFinite(inflacao)) {
+    opcoes.push(opcao(`Tesouro IPCA + ${ipcaTaxa}%`, Math.pow((1 + ipcaTaxa / 100) * (1 + inflacao / 100), anos), aliquota));
+  }
+  // CDB que empata com a LCI depois do imposto.
+  const bruto = 1 + (opcoes[1].liquido / valor - 1) / (1 - aliquota);
+  return { opcoes, aliquota, cdbEquivalente: (Math.pow(bruto, 1 / uteis) - 1) / cdiDia * 100 };
 }
 
 function regraIr(asset) {
@@ -3450,6 +3498,32 @@ document.getElementById('perfilForm').addEventListener('submit', e => {
 });
 // Mudou uma resposta: o limite antigo não vale mais.
 document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
+
+const rendaDialog = document.getElementById('rendaDialog');
+function mostrarRenda() {
+  const num = id => parseFloat(document.getElementById(id).value);
+  const cdiDia = selicDiariaAtual(), virg = (x, d) => x.toFixed(d).replace('.', ',');
+  const r = compararRendaFixa({
+    valor: num('rendaValor'), meses: num('rendaMeses'), cdiDia, cdbPct: num('rendaCdb'), lciPct: num('rendaLci'),
+    lciNova: document.getElementById('rendaLciNova').value === 'sim', ipcaTaxa: num('rendaIpca'), inflacao: num('rendaInflacao'),
+  });
+  const saida = document.getElementById('rendaResultado');
+  if (!r) { saida.innerHTML = '<p>Confira os valores: todos precisam ser maiores que zero.</p>'; return; }
+  const linhas = r.opcoes.slice().sort((a, b) => b.liquido - a.liquido)
+    .map(o => `<tr><td>${o.nome.replaceAll('.', ',')}</td><td>${fmtBRL(o.imposto, 0)}</td><td>${fmtBRL(o.liquido, 0)}</td><td>${virg(o.anualLiq, 1)}%</td></tr>`);
+  const faltou = r.opcoes.length < 3 && (num('rendaIpca') >= 0 || num('rendaInflacao') >= 0);
+  saida.innerHTML = `<table><thead><tr><th>Opção</th><th>Imposto</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+    <p>Neste prazo, essa LCI ou LCA empata com um CDB de <strong>${virg(r.cdbEquivalente, 0)}% do CDI</strong>. O CDB e o Tesouro pagam ${virg(r.aliquota * 100, 1)}% de imposto sobre o ganho.</p>
+    <p>CDI usado: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
+}
+document.getElementById('rendaBtn').addEventListener('click', () => rendaDialog.showModal());
+document.getElementById('rendaFechar').addEventListener('click', () => rendaDialog.close());
+document.getElementById('rendaForm').addEventListener('submit', e => {
+  e.preventDefault();
+  mostrarRenda();
+  document.getElementById('rendaResultado').scrollIntoView({ block: 'start' });
+});
+document.getElementById('rendaForm').addEventListener('input', () => { document.getElementById('rendaResultado').innerHTML = ''; });
 
 const longoDialog = document.getElementById('longoDialog');
 document.getElementById('longoBtn').addEventListener('click', () => {
