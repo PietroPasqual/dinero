@@ -1840,7 +1840,7 @@ function lerCsv(texto) {
   const iT = cab.findIndex(x => x.includes('time') || x.includes('data') || x.includes('date'));
 
   const cruas = linhas.slice(1).map(partes).filter(x => iT < 0 || x[iT])
-    .map(x => ({ t: iT < 0 ? '' : x[iT], v: idx.map(k => (x[k] || '').replace(/R\$|\s/g, '')) }));
+    .map(x => ({ sobra: x.length > cab.length, t: iT < 0 ? '' : x[iT], v: idx.map(k => (x[k] || '').replace(/R\$|\s/g, '')) }));
   // O jeito de escrever os números é decidido pelo arquivo todo: sozinho, "1.234" tanto pode ser mil quanto um.
   const precos = cruas.flatMap(x => x.v).filter(x => /\d/.test(x));
   const algum = re => precos.some(x => re.test(x)), todos = re => precos.every(x => re.test(x));
@@ -1849,10 +1849,11 @@ function lerCsv(texto) {
   else if (algum(/^\d{1,3}(\.\d{3}){2,}$/) || (!emIngles && todos(/^\d{1,3}(\.\d{3})*$/))) milhar = '.';
   const numero = x => x === '' ? NaN : Number(milhar ? x.replaceAll(milhar, '').replace(',', '.') : x);
 
-  const barras = cruas.map(x => ({ t: x.t, v: x.v.map(numero) })).filter(x => x.v.every(n => Number.isFinite(n) && n > 0));
+  const barras = cruas.map(x => ({ ...x, v: x.v.map(numero) })).filter(x => x.v.every(n => Number.isFinite(n) && n > 0));
   if (barras.length < 30) return poucas;
-  const foraDaFaixa = barras.filter(({ v: [o, h, l, c] }) => Math.max(o, c) > h || Math.min(o, c) < l).length;
-  if (foraDaFaixa > barras.length / 2) return { erro: 'Erro: na maioria das linhas a abertura ou o fechamento está fora do intervalo entre a mínima e a máxima. Confira a ordem das colunas e se os números com vírgula estão entre aspas.' };
+  // Campo a mais e preço fora da faixa do dia: vírgula decimal sem aspas num arquivo separado por vírgula.
+  const foraDaFaixa = barras.filter(({ sobra, v: [o, h, l, c] }) => sobra && (Math.max(o, c) > h || Math.min(o, c) < l)).length;
+  if (foraDaFaixa > barras.length / 2) return { erro: 'Erro: na maioria das linhas a abertura ou o fechamento está fora do intervalo entre a mínima e a máxima. Confira se os números com vírgula estão entre aspas.' };
   let datas = datasIso(barras.map(x => x.t));
   if (!datas) {  // muitos sites exportam do mais recente para o mais antigo
     datas = datasIso(barras.map(x => x.t).reverse());
