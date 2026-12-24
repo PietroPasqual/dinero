@@ -1467,11 +1467,11 @@ body.light-theme #dataFreshness { color:#475569; }
         <div class="form-row">
           <div>
             <label class="field-lbl" for="aporteValor">Valor Investido (R$)</label>
-            <input id="aporteValor" class="field-in" type="number" min="10" step="100" value="5000">
+            <input id="aporteValor" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="10" data-max="1000000000" value="5.000" required>
           </div>
           <div>
             <label class="field-lbl" for="aportePreco">Preço Pago (opc.)</label>
-            <input id="aportePreco" class="field-in" type="number" step="any" placeholder="Auto (dia)">
+            <input id="aportePreco" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1e-08" data-max="1000000000" placeholder="Auto (dia)">
           </div>
         </div>
         <div class="aporte-actions">
@@ -1582,7 +1582,7 @@ body.light-theme #dataFreshness { color:#475569; }
     <p>Responda para ver um limite para o seu dinheiro. Nada é salvo nem enviado.</p>
     <form id="perfilForm">
       <label>Quanto dinheiro você tem guardado, fora a reserva? (R$)
-        <input id="perfilValor" class="field-in" type="number" inputmode="decimal" min="0" step="any" value="10000" required></label>
+        <input id="perfilValor" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="1000000000" value="10.000" required></label>
       <label>Tem dívida cara, como cartão ou cheque especial?
         <select id="perfilDivida" class="field-in" required><option value="">Escolha</option><option value="nao">Não</option><option value="sim">Sim</option></select></label>
       <label>Sua reserva de emergência paga quantos meses de gastos?
@@ -1590,7 +1590,7 @@ body.light-theme #dataFreshness { color:#475569; }
       <label>Quando vai precisar desse dinheiro?
         <select id="perfilPrazo" class="field-in" required><option value="">Escolha</option><option value="1">Em menos de 2 anos</option><option value="3">Entre 2 e 5 anos</option><option value="6">Depois de 5 anos</option></select></label>
       <label>Quanto aceitaria ver esse dinheiro cair, no pior momento, sem vender? (%)
-        <input id="perfilPerda" class="field-in" type="number" inputmode="decimal" min="0" max="100" step="any" value="10" required></label>
+        <input id="perfilPerda" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="100" value="10" required></label>
       <button class="btn active" type="submit">Calcular limite</button>
     </form>
     <div id="perfilResultado" aria-live="polite"></div>
@@ -1604,19 +1604,19 @@ body.light-theme #dataFreshness { color:#475569; }
     <p>Compare quanto sobra depois do imposto. Use as taxas que o seu banco oferece. Nada é salvo nem enviado.</p>
     <form id="rendaForm">
       <label>Valor (R$)
-        <input id="rendaValor" class="field-in" type="number" inputmode="decimal" min="1" max="1000000000" step="any" value="10000" required></label>
+        <input id="rendaValor" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1" data-max="1000000000" value="10.000" required></label>
       <label>Por quantos meses?
-        <input id="rendaMeses" class="field-in" type="number" inputmode="numeric" min="1" max="480" step="1" value="24" required></label>
+        <input id="rendaMeses" class="field-in" type="text" inputmode="numeric" autocomplete="off" data-min="1" data-max="480" data-inteiro value="24" required></label>
       <label>CDB: quantos % do CDI?
-        <input id="rendaCdb" class="field-in" type="number" inputmode="decimal" min="1" max="300" step="any" value="100" required></label>
+        <input id="rendaCdb" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1" data-max="300" value="100" required></label>
       <label>LCI ou LCA: quantos % do CDI?
-        <input id="rendaLci" class="field-in" type="number" inputmode="decimal" min="1" max="300" step="any" value="90" required></label>
+        <input id="rendaLci" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="1" data-max="300" value="90" required></label>
       <label>Quando a LCI ou LCA foi emitida?
         <select id="rendaLciNova" class="field-in" required><option value="">Escolha</option><option value="nao">Até 31/12/2026 (sem imposto)</option><option value="sim">De 1º/1/2027 em diante (imposto de 5%)</option></select></label>
       <label>Tesouro IPCA+: qual taxa acima da inflação? (% ao ano, opcional)
-        <input id="rendaIpca" class="field-in" type="number" inputmode="decimal" min="0" max="30" step="any"></label>
+        <input id="rendaIpca" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="30"></label>
       <label>E qual inflação você espera? (% ao ano, só para o IPCA+)
-        <input id="rendaInflacao" class="field-in" type="number" inputmode="decimal" min="0" max="50" step="any"></label>
+        <input id="rendaInflacao" class="field-in" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="50"></label>
       <button class="btn active" type="submit">Comparar</button>
     </form>
     <div id="rendaResultado" aria-live="polite"></div>
@@ -1949,6 +1949,23 @@ function getActiveSeries() {
 
 
 // Taxa de um dia útil: a série do ativo pode acumular vários dias (feriado da B3) e o último dia pode ser zero.
+// Lê números como se escreve no Brasil: "10.000" é dez mil e "7,43" é sete vírgula quarenta e três.
+// "7.43" também vale, porque um ponto fora da casa dos milhares só pode ser decimal.
+function numeroBr(texto) {
+  const t = String(texto).replace(/R\$|%|\s/g, '');
+  if (/^([1-9]\d{0,2}(\.\d{3})+|\d+)(,\d+)?$/.test(t)) return Number(t.replaceAll('.', '').replace(',', '.'));
+  return /^\d+\.\d+$/.test(t) ? Number(t) : NaN;
+}
+function textoNumero(n) {
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
+}
+function erroNumero(texto, min, max, inteiro) {
+  const n = numeroBr(texto);
+  if (Number.isNaN(n)) return 'Digite só o número, com vírgula para os centavos. Exemplo: 10.000,50';
+  if (inteiro && !Number.isInteger(n)) return 'Digite um número inteiro, sem vírgula.';
+  return n < min || n > max ? `Digite um valor de ${textoNumero(min)} a ${textoNumero(max)}. Use vírgula para a parte decimal.` : '';
+}
+
 function selicDiariaAtual() {
   return EMBEDDED_DATA.selic.slice().reverse().find(x => x > 0) || 0.0005;
 }
@@ -3475,7 +3492,7 @@ const PERFIL_MOTIVOS = {
 };
 
 function mostrarPerfil() {
-  const num = id => parseFloat(document.getElementById(id).value);
+  const num = id => numeroBr(document.getElementById(id).value);
   const valor = num('perfilValor'), perdaMaxPct = num('perfilPerda'), prazoAnos = num('perfilPrazo');
   const base = {
     dividaCara: document.getElementById('perfilDivida').value === 'sim',
@@ -3512,7 +3529,7 @@ document.getElementById('perfilForm').addEventListener('input', () => { document
 
 const rendaDialog = document.getElementById('rendaDialog');
 function mostrarRenda() {
-  const num = id => parseFloat(document.getElementById(id).value);
+  const num = id => numeroBr(document.getElementById(id).value);
   const cdiDia = selicDiariaAtual(), virg = (x, d) => x.toFixed(d).replace('.', ',');
   const r = compararRendaFixa({
     valor: num('rendaValor'), meses: num('rendaMeses'), cdiDia, cdbPct: num('rendaCdb'), lciPct: num('rendaLci'),
@@ -3748,11 +3765,19 @@ function computeAporteMetrics() {
   note.innerHTML = `<strong>Aporte ativo em ${state.asset}:</strong> entrada em <code>${dates[idx]} ${state.myAporte.time}</code> (${fmtBRL(amount, 0)} a ${fmtBRL(entryPrice, decimals)}). O gráfico foi focado a partir desse ponto.`;
 }
 
+document.querySelectorAll('input[data-min]').forEach(campo => {
+  const erro = () => campo.value.trim() ? erroNumero(campo.value, Number(campo.dataset.min), Number(campo.dataset.max), 'inteiro' in campo.dataset) : '';
+  campo.addEventListener('input', () => campo.setCustomValidity(erro()));
+  // Ao sair do campo, mostra como o número foi entendido: 10000 vira 10.000.
+  campo.addEventListener('change', () => { if (campo.value.trim() && !erro()) campo.value = textoNumero(numeroBr(campo.value)); });
+});
+
 document.getElementById('applyAporteBtn').addEventListener('click', () => {
   const dateVal = document.getElementById('aporteDate').value;
   const timeVal = document.getElementById('aporteTime').value || '10:00';
-  const amountVal = Number(document.getElementById('aporteValor').value) || 5000;
-  const customP = Number(document.getElementById('aportePreco').value);
+  const campoValor = document.getElementById('aporteValor'), campoPreco = document.getElementById('aportePreco');
+  if (!campoValor.reportValidity() || !campoPreco.reportValidity()) return;
+  const amountVal = numeroBr(campoValor.value), customP = numeroBr(campoPreco.value);
   state.myAporte = {
     active: true,
     date: dateVal,
@@ -3795,8 +3820,8 @@ window.addEventListener('load', () => {
         state.myAporte = parsed;
         document.getElementById('aporteDate').value = parsed.date;
         document.getElementById('aporteTime').value = parsed.time || '10:00';
-        document.getElementById('aporteValor').value = parsed.amount || 5000;
-        if (parsed.customPrice) document.getElementById('aportePreco').value = parsed.customPrice;
+        document.getElementById('aporteValor').value = textoNumero(Number(parsed.amount) || 5000);
+        if (parsed.customPrice) document.getElementById('aportePreco').value = textoNumero(Number(parsed.customPrice));
       }
     }
   } catch (_) {}
