@@ -40,14 +40,18 @@ class TestCdiEsperado(unittest.TestCase):
 
     def test_texto_so_cita_fins_de_ano_que_ainda_estao_longe(self) -> None:
         f = {"2026": 13.75, "2027": 12.75, "2028": 11.0}
-        r = _rodar_js(["anosFocus"], f"return ['2026-12-24', '2027-01-08', '2027-11-20'].map(h => anosFocus({json.dumps(f)}, h));")
-        self.assertEqual(r, [["2027", "2028"], ["2027", "2028"], ["2028"]])
+        r = _rodar_js(["anosFocus"], f"return ['2026-12-24', '2027-01-08', '2027-10-08', '2027-11-20', '2027-12-10'].map(h => anosFocus({json.dumps(f)}, h));")
+        self.assertEqual(r, [["2027", "2028"]] * 4 + [["2028"]])
 
     def test_prazo_longo_avisa_que_repete_o_ultimo_valor(self) -> None:
         focus = json.dumps({**FOCUS, "erro": {"1": {"medio": 2.1}, "2": {"medio": 3.1}}, "erroPeriodo": [2002, 2026]})
         curto, longo = _rodar_js(["anosFocus", "textoJuros"], f"return [12, 120].map(m => textoJuros({focus}, m, '2027-01-05'));")
         self.assertNotIn("repete", curto)
         self.assertIn("Depois de 2028, a conta repete 11,00%", longo)
+        # O prazo passa do fim de 2028 por poucos dias: conta o dia, não só o mês.
+        dentro, passou = _rodar_js(["anosFocus", "textoJuros"], f"return ['2027-12-01', '2027-12-18'].map(h => textoJuros({focus}, 13, h));")
+        self.assertNotIn("repete", dentro)
+        self.assertIn("repete", passou)
 
     def test_sem_previsao_ou_previsao_velha_nao_da_cenario(self) -> None:
         self.assertIsNone(_esperado(12, None))

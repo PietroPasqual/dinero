@@ -45,6 +45,11 @@ class TestMeuAporte(unittest.TestCase):
         self.assertRegex(html, r"body\.light-theme \{ --bear:[^}]*--amber:#b45309;")
         self.assertIn("body.light-theme .b3-badge { color:#1e40af; }\nbody.light-theme .b3-badge.isento { color:#065f46; }", html)
 
+    def test_valores_dos_controles_e_selo_dos_gates_sao_legiveis_no_tema_claro(self) -> None:
+        html = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("body.light-theme .slider-head span:last-child { color:#0f172a; }", html)
+        self.assertIn("body.light-theme .gate-ok { color:#065f46; }", html)
+
     def test_sem_data_ou_csv_sem_datas(self) -> None:
         self.assertEqual(_entrada("")["idx"], -1)
         self.assertIn("Escolha a data", _entrada("")["motivo"])

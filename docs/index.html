@@ -1117,7 +1117,8 @@ body.light-theme .btn.active, body.light-theme .btn.cdi-on, body.light-theme .bt
 body.light-theme .disclaimer b { color:inherit; }
 body.light-theme .section-title { color:#475569; }
 body.light-theme .cmp-row.active-row { background:#e1edff; color:#17253a; }
-body.light-theme .gate-ok { color:#047857; }
+body.light-theme .gate-ok { color:#065f46; }
+body.light-theme .slider-head span:last-child { color:#0f172a; }
 body.light-theme .gate-fail { color:#be123c; }
 body.light-theme .site-footer a { color:#174a91; }
 @media (max-width:768px) {
@@ -3597,13 +3598,13 @@ document.getElementById('perfilForm').addEventListener('submit', e => {
 document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
 
 const rendaDialog = document.getElementById('rendaDialog');
-// Anos que ainda têm mais de 90 dias pela frente: citar o fim de um ano que está acabando não ajuda.
+// Anos que ainda têm mais de 30 dias pela frente: citar o fim de um ano que está acabando não ajuda.
 function anosFocus(medianas, hoje) {
-  return Object.keys(medianas).sort().filter(a => Date.parse(a + '-12-31') - Date.parse(hoje) > 90 * 86400000);
+  return Object.keys(medianas).sort().filter(a => Date.parse(a + '-12-31') - Date.parse(hoje) > 30 * 86400000);
 }
 
 function textoJuros(focus, meses, hoje) {
-  const v = (x, d) => x.toFixed(d).replace('.', ','), fim = +hoje.slice(0, 4) + (+hoje.slice(5, 7) - 1 + meses) / 12;
+  const v = (x, d) => x.toFixed(d).replace('.', ','), fim = +hoje.slice(0, 4) + (+hoje.slice(5, 7) - 1 + (+hoje.slice(8, 10) - 1) / 31 + meses) / 12;
   const anos = anosFocus(focus.selic, hoje), usados = anos.filter((a, i) => i === 0 || +a <= Math.ceil(fim)).slice(0, 3);
   const e = focus.erro, ultimo = anos[anos.length - 1];
   return `O mercado espera a Selic em ${usados.map(a => `${v(focus.selic[a], 2)}% no fim de ${a}`).join(', ').replace(/, ([^,]*,[^,]*)$/, ' e $1')}. A meta de hoje é ${v(focus.meta, 2)}%. `
