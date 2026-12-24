@@ -2187,7 +2187,7 @@ function compararRendaFixa({ valor, meses, cdiDia, cdbPct, lciPct, lciNova, ipca
 // Depois do último ano da pesquisa, repete o último valor. O CDI fica 0,10 ponto abaixo da meta da Selic.
 function cdiEsperado({ meses, focus, hoje }) {
   if (!focus || !Object.keys(focus.selic || {}).length || !(meses > 0)) return null;
-  const dia = d => Date.parse(d + 'T00:00:00Z') / 86400000, inicio = dia(hoje);
+  const dia = d => Date.parse(d + 'T00:00:00Z') / 86400000, inicio = Math.max(dia(hoje), dia(focus.data));
   if (!(inicio - dia(focus.data) <= 90)) return null;
   const pontos = [[dia(focus.data), focus.meta], ...Object.keys(focus.selic).sort().map(a => [dia(a + '-12-31'), focus.selic[a]])];
   const selicEm = d => {
@@ -3597,12 +3597,23 @@ document.getElementById('perfilForm').addEventListener('submit', e => {
 document.getElementById('perfilForm').addEventListener('input', () => { document.getElementById('perfilResultado').innerHTML = ''; });
 
 const rendaDialog = document.getElementById('rendaDialog');
-function textoJuros(focus, meses) {
-  const v = (x, d) => x.toFixed(d).replace('.', ','), ultimo = new Date().getFullYear() + Math.ceil(meses / 12);
-  const anos = Object.keys(focus.selic).sort(), usados = anos.filter((a, i) => i === 0 || +a <= ultimo).slice(0, 3);
-  const e = focus.erro;
+// Anos que ainda têm mais de 90 dias pela frente: citar o fim de um ano que está acabando não ajuda.
+function anosFocus(medianas, hoje) {
+  return Object.keys(medianas).sort().filter(a => Date.parse(a + '-12-31') - Date.parse(hoje) > 90 * 86400000);
+}
+
+function textoJuros(focus, meses, hoje) {
+  const v = (x, d) => x.toFixed(d).replace('.', ','), fim = +hoje.slice(0, 4) + (+hoje.slice(5, 7) - 1 + meses) / 12;
+  const anos = anosFocus(focus.selic, hoje), usados = anos.filter((a, i) => i === 0 || +a <= Math.ceil(fim)).slice(0, 3);
+  const e = focus.erro, ultimo = anos[anos.length - 1];
   return `O mercado espera a Selic em ${usados.map(a => `${v(focus.selic[a], 2)}% no fim de ${a}`).join(', ').replace(/, ([^,]*,[^,]*)$/, ' e $1')}. A meta de hoje é ${v(focus.meta, 2)}%. `
+    + (fim > +ultimo + 1 ? `Depois de ${ultimo}, a conta repete ${v(focus.selic[ultimo], 2)}%. ` : '')
     + `A fonte é a pesquisa Focus do Banco Central, de ${focus.data.split('-').reverse().join('/')}. Ela costuma errar: com um ano de antecedência, em média ${v(e['1'].medio, 1)} pontos; com dois anos, ${v(e['2'].medio, 1)} pontos (${focus.erroPeriodo.join(' a ')}).`;
+}
+
+// O relógio do visitante pode estar atrasado: nunca antes da data da pesquisa.
+function hojeFocus() {
+  return [new Date().toISOString().slice(0, 10), (EMBEDDED_DATA.focus || {}).data || ''].sort().pop();
 }
 
 function mostrarRenda() {
@@ -3617,8 +3628,8 @@ function mostrarRenda() {
   if (!r) { saida.innerHTML = '<p>Confira os valores: todos precisam ser maiores que zero.</p>'; return; }
   const tabela = opcoes => `<table><thead><tr><th>Opção</th><th>Imposto e taxa</th><th>Sobra</th><th>Ao ano</th></tr></thead><tbody>${opcoes.slice().sort((a, b) => b.liquido - a.liquido)
     .map(o => `<tr><td>${o.nome.replaceAll('.', ',')}</td><td>${fmtBRL(o.imposto + o.custodia, 0)}</td><td>${fmtBRL(o.liquido, 0)}</td><td>${virg(o.anualLiq, 1)}%</td></tr>`).join('')}</tbody></table>`;
-  const focus = EMBEDDED_DATA.focus, esperado = cdiEsperado({ meses: entrada.meses, focus, hoje: new Date().toISOString().slice(0, 10) });
-  const cenario = esperado ? `<p><strong>Se os juros seguirem a previsão do mercado:</strong></p>${tabela(compararRendaFixa({ ...entrada, cdiDia: esperado }).opcoes)}<p>${textoJuros(focus, entrada.meses)}</p>` : '';
+  const focus = EMBEDDED_DATA.focus, hoje = hojeFocus(), esperado = cdiEsperado({ meses: entrada.meses, focus, hoje });
+  const cenario = esperado ? `<p><strong>Se os juros seguirem a previsão do mercado:</strong></p>${tabela(compararRendaFixa({ ...entrada, cdiDia: esperado }).opcoes)}<p>${textoJuros(focus, entrada.meses, hoje)}</p>` : '';
   const faltou = r.opcoes.length < 3 && (num('rendaIpca') >= 0 || num('rendaInflacao') >= 0);
   saida.innerHTML = `<p>Para <strong>${fmtBRL(num('rendaValor'), 2)}</strong> por ${num('rendaMeses')} ${num('rendaMeses') === 1 ? 'mês' : 'meses'}, <strong>se os juros ficarem como estão</strong>:</p>
     ${tabela(r.opcoes)}
@@ -3627,7 +3638,7 @@ function mostrarRenda() {
     <p>CDI usado na primeira conta: ${virg((Math.pow(1 + cdiDia, 252) - 1) * 100, 2)}% ao ano, pela última Selic do painel.${faltou ? ' Para incluir o Tesouro IPCA+, preencha a taxa e a inflação.' : ''}</p>`;
 }
 document.getElementById('rendaBtn').addEventListener('click', () => {
-  const f = EMBEDDED_DATA.focus, anos = f ? Object.keys(f.ipca).sort().slice(0, 2) : [];
+  const f = EMBEDDED_DATA.focus, anos = f ? anosFocus(f.ipca, hojeFocus()).slice(0, 2) : [];
   document.getElementById('rendaInflacaoDica').textContent = anos.length
     ? `Para comparar: o mercado espera inflação de ${anos.map(a => `${f.ipca[a].toFixed(1).replace('.', ',')}% em ${a}`).join(' e ')} (Focus).` : '';
   rendaDialog.showModal();

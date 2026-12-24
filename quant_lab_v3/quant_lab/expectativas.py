@@ -37,12 +37,14 @@ def _baixar(indicador: str, de: str, ate: str) -> list[dict]:
 
 
 def resumir(linhas: list[dict]) -> tuple[str, dict[str, float]]:
-    """Medianas do último dia da pesquisa, só dos anos seguintes ao dela."""
+    """Medianas do último dia da pesquisa, do ano dela em diante. Recusa a que não traz os próximos anos."""
     linhas = [x for x in linhas if x.get("baseCalculo") in (0, None)]
     if not linhas:
         raise ValueError("O Focus não trouxe expectativas para o período.")
     dia = max(x["Data"] for x in linhas)
-    anos = {x["DataReferencia"]: float(x["Mediana"]) for x in linhas if x["Data"] == dia and x["DataReferencia"] > dia[:4]}
+    anos = {x["DataReferencia"]: float(x["Mediana"]) for x in linhas if x["Data"] == dia and x["DataReferencia"] >= dia[:4]}
+    if not anos or max(anos) == dia[:4]:
+        raise ValueError("O Focus veio sem os próximos anos.")
     return dia, dict(sorted(anos.items()))
 
 
@@ -62,6 +64,6 @@ def baixar_focus(hoje: date) -> dict:
 
 
 def mais_recente(salvo: dict, publicado: dict | None, baixado: dict | None) -> dict:
-    """A pesquisa mais nova entre as disponíveis, sempre com o histórico de erro medido em `salvo`."""
-    nova = max((x for x in (salvo, publicado, baixado) if x), key=lambda x: x["data"])
+    """A pesquisa mais nova (no empate, a que acabou de ser baixada), com o histórico de erro medido em `salvo`."""
+    nova = max((x for x in (baixado, publicado, salvo) if x), key=lambda x: x["data"])
     return {**salvo, **{k: nova[k] for k in ("data", "meta", "selic", "ipca")}}

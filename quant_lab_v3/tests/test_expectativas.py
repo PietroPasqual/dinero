@@ -30,6 +30,25 @@ class TestCdiEsperado(unittest.TestCase):
         self.assertAlmostEqual(_esperado(24), (13.15 + 11.775) / 2, delta=0.02)
         self.assertAlmostEqual(_esperado(240), 10.9 + (13.15 + 11.775 - 21.8) / 20, delta=0.03)
 
+    def test_usa_a_previsao_do_ano_corrente(self) -> None:
+        # Janeiro de 2025: o mercado esperava alta até dezembro, apesar da queda no ano seguinte.
+        alta = {**FOCUS, "data": "2025-01-03", "meta": 12.25, "selic": {"2025": 15.0, "2026": 12.0}}
+        self.assertAlmostEqual(_esperado(12, alta, "2025-01-03"), 13.53, delta=0.03)
+
+    def test_relogio_atrasado_do_visitante_parte_da_data_da_pesquisa(self) -> None:
+        self.assertAlmostEqual(_esperado(24, hoje="2019-01-01"), _esperado(24), places=9)
+
+    def test_texto_so_cita_fins_de_ano_que_ainda_estao_longe(self) -> None:
+        f = {"2026": 13.75, "2027": 12.75, "2028": 11.0}
+        r = _rodar_js(["anosFocus"], f"return ['2026-12-24', '2027-01-08', '2027-11-20'].map(h => anosFocus({json.dumps(f)}, h));")
+        self.assertEqual(r, [["2027", "2028"], ["2027", "2028"], ["2028"]])
+
+    def test_prazo_longo_avisa_que_repete_o_ultimo_valor(self) -> None:
+        focus = json.dumps({**FOCUS, "erro": {"1": {"medio": 2.1}, "2": {"medio": 3.1}}, "erroPeriodo": [2002, 2026]})
+        curto, longo = _rodar_js(["anosFocus", "textoJuros"], f"return [12, 120].map(m => textoJuros({focus}, m, '2027-01-05'));")
+        self.assertNotIn("repete", curto)
+        self.assertIn("Depois de 2028, a conta repete 11,00%", longo)
+
     def test_sem_previsao_ou_previsao_velha_nao_da_cenario(self) -> None:
         self.assertIsNone(_esperado(12, None))
         self.assertIsNone(_esperado(12, {**FOCUS, "selic": {}}))
@@ -43,9 +62,11 @@ class TestDadosDoFocus(unittest.TestCase):
         linhas = [{"Data": d, "DataReferencia": a, "Mediana": m, "baseCalculo": b} for d, a, m, b in (
             ("2026-12-18", "2027", 12.75, 0), ("2026-12-18", "2027", 12.0, 1), ("2026-12-18", "2028", 11.0, 0),
             ("2026-12-17", "2027", 13.0, 0), ("2026-12-18", "2026", 13.75, 0))]
-        self.assertEqual(resumir(linhas), ("2026-12-18", {"2027": 12.75, "2028": 11.0}))
-        with self.assertRaises(ValueError):
-            resumir([])
+        self.assertEqual(resumir(linhas), ("2026-12-18", {"2026": 13.75, "2027": 12.75, "2028": 11.0}))
+        so_ano_corrente = [{"Data": "2027-01-08", "DataReferencia": "2027", "Mediana": 12.5, "baseCalculo": 0}]
+        for incompleta in ([], so_ano_corrente):
+            with self.assertRaises(ValueError):
+                resumir(incompleta)
 
     def test_fica_com_a_previsao_mais_nova_e_mantem_o_historico_de_erro(self) -> None:
         from quant_lab.expectativas import mais_recente
@@ -56,6 +77,9 @@ class TestDadosDoFocus(unittest.TestCase):
         self.assertEqual(mais_recente(salvo, None, novo), {**novo, "erro": {"1": 2.1}})
         self.assertEqual(mais_recente(salvo, novo, None)["data"], "2027-01-08")
         self.assertEqual(mais_recente(salvo, None, {**novo, "data": "2026-01-01"})["data"], "2026-12-18")
+        # O Copom mudou a Selic e a pesquisa ainda é a mesma: vale a meta que acabou de ser baixada.
+        self.assertEqual(mais_recente(salvo, {**salvo, "meta": 13.6}, {**salvo, "meta": 13.25})["meta"], 13.25)
+        self.assertEqual(mais_recente(salvo, {**salvo, "meta": 13.6}, None)["meta"], 13.6)
 
     def test_arquivo_salvo_e_painel_tem_a_previsao_e_o_erro_medido(self) -> None:
         salvo = json.loads((RAIZ / "validacao" / "focus.json").read_text(encoding="utf-8"))
