@@ -1105,7 +1105,10 @@ body.light-theme .mini-btn { color:#334155; background:#fff; border-color:#94a3b
 body.light-theme .mini-btn.active, body.light-theme .tf-btn.active, body.light-theme .pill.active { color:#fff; background:#174a91; }
 body.light-theme .plain-verdict { background:#f1f7fb; color:#17253a; border-color:#b6c9da; }
 
-body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; }
+body.light-theme { --bear:#be123c; --bull:#047857; --cdi:#047857; --amber:#b45309; }
+body.light-theme .kpi-val.pos { color:var(--bull); }
+body.light-theme .kpi-val.neg { color:var(--bear); }
+body.light-theme .kpi-val.cdi-c { color:var(--cdi); }
 body.light-theme .btn:hover, body.light-theme select:hover { background:#e2e8f0; }
 body.light-theme .pill:not(.active):hover { color:#17253a; }
 body.light-theme .btn.active, body.light-theme .btn.cdi-on, body.light-theme .btn.cdi-off, body.light-theme .btn.btn-tut { background:#174a78; color:#fff; border-color:#174a78; }

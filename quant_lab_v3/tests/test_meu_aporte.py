@@ -38,6 +38,12 @@ class TestMeuAporte(unittest.TestCase):
         corpo = re.search(r"(?ms)^function limparAporte\(.*?^\}$", TEMPLATE.read_text(encoding="utf-8")).group(0)
         self.assertIn("classList.remove('pos', 'neg')", corpo)
 
+    def test_ganho_e_perda_tem_cor_no_tema_claro(self) -> None:
+        html = TEMPLATE.read_text(encoding="utf-8")
+        regra = "body.light-theme .kpi-val.pos { color:var(--bull); }\nbody.light-theme .kpi-val.neg { color:var(--bear); }\nbody.light-theme .kpi-val.cdi-c { color:var(--cdi); }"
+        self.assertIn(regra, html)
+        self.assertRegex(html, r"body\.light-theme \{ --bear:[^}]*--amber:#b45309;")
+
     def test_sem_data_ou_csv_sem_datas(self) -> None:
         self.assertEqual(_entrada("")["idx"], -1)
         self.assertIn("Escolha a data", _entrada("")["motivo"])
