@@ -956,7 +956,7 @@ dialog::backdrop { background: var(--veu); opacity: .75; }
 
     <section class="plano-secao" aria-labelledby="poupancaTitulo">
       <h3 id="poupancaTitulo">2. Poupança vs. 100% do CDI (depois do imposto)</h3>
-      <p><small>Veja em reais quanto dinheiro pode ficar na mesa na poupança em comparação a uma aplicação simples de 100% do CDI (como Tesouro Selic ou CDB com liquidez diária e FGC). A TR é a taxa que se soma ao juro da poupança; em dezembro de 2026 era 0,17% ao mês.</small></p>
+      <p><small>Veja em reais quanto dinheiro pode ficar na mesa na poupança em comparação a uma aplicação simples de 100% do CDI (como Tesouro Selic ou CDB com liquidez diária e FGC). A TR é a taxa que se soma ao juro da poupança; <span id="trRef">em dezembro de 2026 era 0,17% ao mês.</span></small></p>
       <form id="poupancaForm">
         <div class="plano-grid">
           <label>Valor inicial (R$)
@@ -4577,6 +4577,21 @@ function compararPoupancaCdi({ inicial = 0, mensal = 0, meses = 12, cdiDia = 0, 
   };
 }
 
+// TR do Banco Central embutida no painel. O campo recebe a média de 12 meses, porque a conta cobre vários meses.
+function referenciaTr(tr) {
+  if (!tr || !Number.isFinite(tr.media12) || !Number.isFinite(tr.valor)) return null;
+  const br = v => textoNumero(Math.round(v * 100) / 100);
+  return {
+    campo: br(tr.media12),
+    texto: `a média dos últimos 12 meses é ${br(tr.media12)}% ao mês (em ${tr.mes.split('-').reverse().join('/')} foi ${br(tr.valor)}%, segundo o Banco Central).`,
+  };
+}
+const refTr = referenciaTr(EMBEDDED_DATA.tr);
+if (refTr) {
+  document.getElementById('poupTr').value = refTr.campo;
+  document.getElementById('trRef').textContent = refTr.texto;
+}
+
 const inicioDialog = document.getElementById('inicioDialog');
 document.getElementById('inicioBtn').addEventListener('click', () => inicioDialog.showModal());
 document.getElementById('inicioFechar').addEventListener('click', () => inicioDialog.close());
@@ -4648,7 +4663,7 @@ document.getElementById('poupancaForm').addEventListener('submit', e => {
   table.appendChild(tbody);
   const nota = document.createElement('p');
   nota.appendChild(Object.assign(document.createElement('small'), {
-    textContent: `Regra da poupança usada: ${r.regraPoupanca}. A TR muda todo mês; a conta repete a que você informou. O lado do CDI já desconta o IR regressivo de cada depósito, com a Selic atual do painel.`
+    textContent: `Regra da poupança usada: ${r.regraPoupanca}. A TR muda todo mês; a conta repete a do campo acima. O lado do CDI já desconta o IR regressivo de cada depósito, com a Selic atual do painel.`
   }));
   saida.replaceChildren(table, nota);
   saida.scrollIntoView({ block: 'nearest' });

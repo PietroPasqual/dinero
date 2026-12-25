@@ -15,6 +15,7 @@ from .b3 import B3_CATALOG, carregar_etfs_b3_salvos
 from .brasil import carregar_base_brasil_melhor, fetch_bcb_series_sgs
 from .expectativas import ARQUIVO as ARQUIVO_FOCUS
 from .inflacao import ARQUIVO as ARQUIVO_IPCA
+from .poupanca import ARQUIVO as ARQUIVO_TR
 from .engine import BacktestConfig
 from .gates import vantagem_minima_detectavel
 from .journal import load_experiments
@@ -207,6 +208,7 @@ def _build_dinero_view_html(
         "longoPrazo": _longo_prazo(),
         "focus": json.loads(ARQUIVO_FOCUS.read_text(encoding="utf-8")),
         "ipca": json.loads(ARQUIVO_IPCA.read_text(encoding="utf-8")),
+        "tr": json.loads(ARQUIVO_TR.read_text(encoding="utf-8")),
         "eventos": json.loads((ARQUIVO_IPCA.parent / "eventos.json").read_text(encoding="utf-8")),
         "dataSourceMode": source_mode,
         "provenance": _compute_provenance(),
