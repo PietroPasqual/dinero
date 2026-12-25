@@ -24,6 +24,7 @@ from quant_lab.b3 import baixar_historico_fechado, calcular_market_breadth, carr
 from quant_lab.brasil import sincronizar_dados_diarios_br, validar_estrategias_brasil
 from quant_lab.expectativas import baixar_focus, mais_recente
 from quant_lab.inflacao import buscar_ipca, mais_novo
+from quant_lab.poupanca import baixar_tr, mais_nova
 from quant_lab.view_export import _reaproveitar_ativos_anteriores, build_dinero_view_html, selic_oficial_das_barras
 from quant_lab.vol_forecast import build_morning_brief, run_vol_forecast_validation
 from quant_lab.cambio import comparar_periodo_documentado
@@ -405,6 +406,14 @@ def _executar(args: argparse.Namespace) -> None:
                 print(f"   • {'IPCA':16s}: mantida a última série ({exc})")
                 print(f"::warning::IPCA não atualizado: nem o IBGE nem o Banco Central responderam ({exc}).")  # aparece no resumo do GitHub
             current["ipca"] = mais_novo(current["ipca"], None, ipca)
+            try:
+                tr = baixar_tr(today)
+                print(f"   • {'TR':16s}: OK ({tr['mes']}: {tr['valor']}%, média de 12 meses {tr['media12']}%)")
+            except Exception as exc:  # sem o Banco Central, o painel segue com a última TR que tem
+                tr = None
+                print(f"   • {'TR':16s}: mantida a última ({exc})")
+                print(f"::warning::TR da poupança não atualizada ({exc}).")
+            current["tr"] = mais_nova(current["tr"], (previous or {}).get("tr"), tr)
             if previous and not Path("experiments/journal.jsonl").exists():
                 current["gatesByKey"] = previous.get("gatesByKey", current["gatesByKey"])
             if previous:
