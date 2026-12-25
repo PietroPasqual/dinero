@@ -57,12 +57,24 @@ def ler_sidra(linhas: list[dict]) -> dict:
     return ler_ibge([{"resultados": [{"series": [{"serie": {x["D3C"]: x["V"] for x in linhas[1:]}}]}]}])
 
 
+def _motivo(fonte: str, exc: Exception) -> str:
+    return " ".join(f"{fonte}: {type(exc).__name__}: {exc}".split())  # uma linha só: o aviso do GitHub não aceita quebra
+
+
+def _do_ibge() -> tuple[dict, str, list[str]]:
+    """A série, o serviço que respondeu e por que o anterior falhou. A API às vezes responde 403 ao GitHub."""
+    falhas = []
+    for fonte, url, ler in (("API do IBGE", _API, ler_ibge), ("SIDRA, do IBGE", _SIDRA, ler_sidra)):
+        try:
+            return ler(tentar(_baixar, url)), fonte, falhas
+        except Exception as exc:
+            falhas.append(_motivo(fonte.split(",")[0], exc))
+    raise OSError(" | ".join(falhas))
+
+
 def baixar_ipca() -> dict:
     """Só do IBGE: `medir_ipca.py` confere esta série com o Banco Central."""
-    try:
-        return ler_ibge(tentar(_baixar, _API))
-    except Exception:  # a API às vezes responde 403 ao GitHub
-        return ler_sidra(tentar(_baixar, _SIDRA))
+    return _do_ibge()[0]
 
 
 def continuar_pelo_bcb(atual: dict, variacoes: dict[str, float]) -> dict:
@@ -78,14 +90,21 @@ def continuar_pelo_bcb(atual: dict, variacoes: dict[str, float]) -> dict:
     return _conferir(indice)
 
 
-def buscar_ipca(atual: dict) -> tuple[dict, str]:
-    """A série e de onde veio. Sem o IBGE, continua a série `atual` pela variação do Banco Central."""
+def buscar_ipca(atual: dict) -> tuple[dict, str, list[str]]:
+    """A série, de onde veio e por que as fontes anteriores falharam.
+
+    Sem o IBGE, continua a série `atual` pela variação do Banco Central. Sem nenhuma, o erro traz todos os motivos.
+    """
     try:
-        return baixar_ipca(), "IBGE"
-    except Exception:
+        return _do_ibge()
+    except OSError as ibge:
+        falhas = str(ibge).split(" | ")
+    try:
         serie = tentar(fetch_bcb_series_sgs, VARIACAO_BCB, f"01/{atual['ate'][5:]}/{atual['ate'][:4]}", date.today().strftime("%d/%m/%Y"))
         variacoes = {str(d)[:7]: float(v) for d, v in zip(serie["data"], serie["valor"])}
-        return continuar_pelo_bcb(atual, variacoes), "Banco Central"
+        return continuar_pelo_bcb(atual, variacoes), "Banco Central", falhas
+    except Exception as exc:
+        raise OSError(" | ".join([*falhas, _motivo("Banco Central", exc)])) from exc
 
 
 def mais_novo(salvo: dict, publicado: dict | None, baixado: dict | None) -> dict:

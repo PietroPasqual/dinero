@@ -142,8 +142,9 @@ class TestFontesDoIpca(unittest.TestCase):
         from quant_lab.inflacao import buscar_ipca
 
         self._com(bcb={"2026-11": 0.36, "2026-12": 0.50})
-        dados, fonte = buscar_ipca(self.SALVO)
+        dados, fonte, falhas = buscar_ipca(self.SALVO)
         self.assertEqual(fonte, "Banco Central")
+        self.assertEqual(falhas, ["API do IBGE: HTTPError: HTTP Error 403: Forbidden", "SIDRA: HTTPError: HTTP Error 403: Forbidden"])
         self.assertEqual(dados, {"ate": "2026-12", "indice": {**self.SALVO["indice"], "2026-12": 7773.0}})
         self.assertEqual(self.SALVO["ate"], "2026-11")
 
@@ -166,8 +167,21 @@ class TestFontesDoIpca(unittest.TestCase):
         from quant_lab.inflacao import buscar_ipca
 
         self._com()
-        with self.assertRaises(OSError):
+        with self.assertRaises(OSError) as erro:
             buscar_ipca(self.SALVO)
+        for fonte in ("API do IBGE: ", "SIDRA: ", "Banco Central: "):
+            self.assertIn(fonte + "HTTPError: HTTP Error 403: Forbidden", str(erro.exception))
+
+    def test_registro_diz_qual_servico_do_ibge_respondeu_e_por_que_o_outro_falhou(self) -> None:
+        from quant_lab.inflacao import buscar_ipca
+
+        self._com(sidra=self.SIDRA)
+        self.assertEqual(buscar_ipca(self.SALVO)[1:], ("SIDRA, do IBGE", ["API do IBGE: HTTPError: HTTP Error 403: Forbidden"]))
+        self._com(agregados=self.AGREGADOS)
+        self.assertEqual(buscar_ipca(self.SALVO)[1:], ("API do IBGE", []))
+        self._com(agregados=[], sidra=self.SIDRA)  # resposta sem a série também tem motivo
+        self.assertEqual(buscar_ipca(self.SALVO)[2], ["API do IBGE: IndexError: list index out of range"])
+        self.assertIn("for falha in falhas:", (RAIZ / "cli.py").read_text(encoding="utf-8"))
 
     def test_ibge_de_volta_substitui_o_mes_calculado_pelo_banco_central(self) -> None:
         from quant_lab.inflacao import mais_novo

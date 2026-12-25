@@ -399,8 +399,10 @@ def _executar(args: argparse.Namespace) -> None:
             current["focus"] = mais_recente(current["focus"], (previous or {}).get("focus"), focus)
             current["ipca"] = mais_novo(current["ipca"], (previous or {}).get("ipca"), None)
             try:
-                ipca, fonte = buscar_ipca(current["ipca"])
+                ipca, fonte, falhas = buscar_ipca(current["ipca"])
                 print(f"   • {'IPCA':16s}: OK ({ipca['ate']}, {fonte})")
+                for falha in falhas:
+                    print(f"     sem resposta útil de {falha}")
             except Exception as exc:  # sem IBGE nem Banco Central, o painel segue com a última série que tem
                 ipca = None
                 print(f"   • {'IPCA':16s}: mantida a última série ({exc})")
